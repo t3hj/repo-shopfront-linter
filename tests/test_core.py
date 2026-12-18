@@ -1,0 +1,181 @@
+import json
+import struct
+import tempfile
+import unittest
+import zlib
+from datetime import date
+from pathlib import Path
+
+from shopfront_linter.cli import main
+from shopfront_linter.core import format_markdown, lint
+
+TODAY = date(2026, 12, 18)
+GOOD_README = """# Widget
+
+[![CI](https://github.com/acme/widget/actions/workflows/ci.yml/badge.svg)](https://github.com/acme/widget/actions/workflows/ci.yml)
+
+Widget turns plain lists into tidy tables for busy maintainers who
+want a dependable little tool with no account, no cloud service and
+no setup beyond a single install command on any modern machine. It
+reads ordinary text files, keeps the original order, aligns every
+column, and prints output that pastes cleanly into issues, release
+notes, documentation pages and team updates without extra formatting
+work or manual spacing corrections afterwards.
+
+## Install
+
+```bash
+pip install widget
+widget --help
+```
+
+## Usage
+
+Run `widget lists.txt` and it prints a table. Version v1.2.3 is the
+current release in 2026, with examples in [the guide](docs/guide.md).
+
+MIT licensed.
+"""
+MIT = """MIT License
+
+Copyright (c) 2026 Acme
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+"""
+
+
+def png_bytes(width, height):
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(
+            ">I", zlib.crc32(body) & 0xFFFFFFFF)
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IEND", b"")
+
+
+def make_repo(root, readme=GOOD_README, licence=MIT):
+    root = Path(root)
+    if readme is not None:
+        (root / "README.md").write_text(readme)
+    if licence is not None:
+        (root / "LICENSE").write_text(licence)
+    (root / "docs").mkdir(exist_ok=True)
+    (root / "docs" / "guide.md").write_text("# Guide\n")
+    (root / "docs" / "social-preview.png").write_bytes(png_bytes(1280, 640))
+    (root / "CONTRIBUTING.md").write_text("# Contributing\n")
+    templates = root / ".github" / "ISSUE_TEMPLATE"
+    templates.mkdir(parents=True, exist_ok=True)
+    (templates / "bug.md").write_text("bug\n")
+    workflows = root / ".github" / "workflows"
+    workflows.mkdir(parents=True, exist_ok=True)
+    (workflows / "ci.yml").write_text("name: CI\n")
+    (root / "pyproject.toml").write_text(
+        '[project]\nversion = "1.2.3"\ndescription = "Tidy tables from plain lists"\n')
+    return root
+
+
+GOOD_META = {"description": "Tidy tables from plain lists for maintainers",
+             "topics": ["cli", "python", "tables"],
+             "homepage": "https://example.org/widget",
+             "repo": "acme/widget"}
+
+
+class LintTests(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def test_tidy_repo_scores_high(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = lint(make_repo(tmp), metadata=GOOD_META, today=TODAY)
+            self.assertEqual(report.errors, [])
+            self.assertEqual(report.warnings, [])
+            self.assertGreaterEqual(report.score, 95)
+
+    def test_missing_readme_and_licence_are_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = lint(make_repo(tmp, readme=None, licence=None), today=TODAY)
+            self.assertIn("readme.exists", self.checks(report))
+            self.assertIn("licence.exists", self.checks(report))
+            self.assertLess(report.score, 70)
+
+    def test_broken_local_link_and_placeholder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            readme = GOOD_README + "\nTODO: see [missing](docs/nope.md)\n"
+            report = lint(make_repo(tmp, readme=readme),
+                          metadata=GOOD_META, today=TODAY)
+            self.assertIn("readme.local-links", self.checks(report))
+            self.assertIn("readme.placeholder", self.checks(report))
+
+    def test_badge_pointing_at_other_repo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = dict(GOOD_META, repo="someone/else")
+            report = lint(make_repo(tmp), metadata=meta, today=TODAY)
+            self.assertIn("badges.repo", self.checks(report))
+
+    def test_topics_must_be_lowercase_hyphen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = dict(GOOD_META, topics=["CLI Tools", "Python"])
+            report = lint(make_repo(tmp), metadata=meta, today=TODAY)
+            self.assertIn("metadata.topics", self.checks(report))
+
+    def test_social_preview_wrong_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / "docs" / "social-preview.png").write_bytes(png_bytes(800, 400))
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertIn("social-preview.size", self.checks(report))
+
+    def test_version_mismatch_is_stale_claim(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            readme = GOOD_README.replace("v1.2.3", "v0.9.0")
+            report = lint(make_repo(tmp, readme=readme),
+                          metadata=GOOD_META, today=TODAY)
+            self.assertIn("stale.version-mismatch", self.checks(report))
+
+    def test_disabled_checks_are_dropped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = lint(make_repo(tmp, licence=None), today=TODAY,
+                          disabled=["licence.exists"])
+            self.assertNotIn("licence.exists", self.checks(report))
+
+    def test_markdown_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = lint(make_repo(tmp, licence=None), today=TODAY)
+            text = format_markdown(report)
+            self.assertIn("Repo shopfront:", text)
+            self.assertIn("licence.exists", text)
+
+
+class CliTests(unittest.TestCase):
+    def test_cli_json_and_exit_codes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp)
+            code = main([tmp, "--format", "json",
+                         "--description", GOOD_META["description"],
+                         "--topics", "cli,python,tables",
+                         "--homepage", GOOD_META["homepage"],
+                         "--repo", "acme/widget"])
+            self.assertEqual(code, 0)
+
+    def test_cli_fails_on_error_by_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp, licence=None)
+            self.assertEqual(main([tmp]), 1)
+            self.assertEqual(main([tmp, "--fail-on", "never"]), 0)
+
+    def test_cli_min_score(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp, licence=None)
+            self.assertEqual(main([tmp, "--fail-on", "never",
+                                   "--min-score", "99"]), 1)
+
+    def test_cli_config_disables_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp, licence=None)
+            (root / ".shopfront.json").write_text(
+                json.dumps({"disable": ["licence.exists"]}))
+            self.assertEqual(main([tmp]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -175,7 +175,7 @@ def check_readme(root: Path, report: Report, today: date):
 def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     report.checks_run += 1
     broken = []
-    for _label, target in re.findall(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)", text):
+    for target in re.findall(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)", text):
         if re.match(r"^(https?://|mailto:|#)", target):
             continue
         path_part = target.split("#")[0]

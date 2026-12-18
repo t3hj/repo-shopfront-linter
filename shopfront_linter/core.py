@@ -1,0 +1,384 @@
+"""Deterministic checks for how a repository presents itself.
+
+Everything here reads local files plus metadata the caller supplies
+(description, topics, homepage). GitHub settings such as the uploaded
+social preview cannot be read from a checkout, so those checks look
+for the source image in the repo and say so plainly.
+"""
+from __future__ import annotations
+
+import json
+import re
+import struct
+from dataclasses import asdict, dataclass, field
+from datetime import date
+from pathlib import Path
+
+SEVERITIES = ("error", "warning", "info")
+
+LICENCE_MARKERS = {
+    "MIT": "MIT License",
+    "Apache-2.0": "Apache License",
+    "GPL": "GNU GENERAL PUBLIC LICENSE",
+    "LGPL": "GNU LESSER GENERAL PUBLIC LICENSE",
+    "BSD": "Redistribution and use in source and binary forms",
+    "MPL-2.0": "Mozilla Public License",
+    "ISC": "ISC License",
+    "Unlicense": "free and unencumbered software released into the public domain",
+}
+
+PLACEHOLDER_PATTERNS = [
+    (r"\bTODO\b", "TODO left in the README"),
+    (r"\bTBD\b", "TBD left in the README"),
+    (r"lorem ipsum", "Lorem ipsum placeholder text"),
+    (r"coming soon", "'Coming soon' claim — check it is still true"),
+    (r"example\.com", "example.com placeholder link"),
+    (r"<your[-_ ]", "Unfilled <your-...> placeholder"),
+    (r"\bXXX+\b", "XXX placeholder"),
+]
+
+
+@dataclass
+class Finding:
+    check: str
+    severity: str
+    message: str
+    fix: str = ""
+
+
+@dataclass
+class Report:
+    root: str
+    findings: list = field(default_factory=list)
+    checks_run: int = 0
+
+    def add(self, check, severity, message, fix=""):
+        assert severity in SEVERITIES
+        self.findings.append(Finding(check, severity, message, fix))
+
+    @property
+    def errors(self):
+        return [f for f in self.findings if f.severity == "error"]
+
+    @property
+    def warnings(self):
+        return [f for f in self.findings if f.severity == "warning"]
+
+    @property
+    def score(self):
+        """100 minus weighted findings, floored at 0. A guide, not a grade."""
+        penalty = len(self.errors) * 15 + len(self.warnings) * 5
+        penalty += len([f for f in self.findings if f.severity == "info"])
+        return max(0, 100 - penalty)
+
+    def to_dict(self):
+        return {
+            "root": self.root,
+            "score": self.score,
+            "checks_run": self.checks_run,
+            "errors": len(self.errors),
+            "warnings": len(self.warnings),
+            "findings": [asdict(f) for f in self.findings],
+        }
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _first(root: Path, names):
+    for name in names:
+        candidate = root / name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _png_size(path: Path):
+    """(width, height) from a PNG header, or None. No image library needed."""
+    try:
+        head = path.read_bytes()[:24]
+    except OSError:
+        return None
+    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    return struct.unpack(">II", head[16:24])
+
+
+def _project_metadata(root: Path):
+    """Description/version/homepage from pyproject.toml or package.json."""
+    meta = {}
+    pyproject = _read(root / "pyproject.toml")
+    for key in ("description", "version"):
+        match = re.search(rf'^{key}\s*=\s*"([^"]+)"', pyproject, re.M)
+        if match:
+            meta[key] = match.group(1)
+    package = root / "package.json"
+    if package.is_file():
+        try:
+            data = json.loads(_read(package))
+        except json.JSONDecodeError:
+            data = {}
+        for key in ("description", "version", "homepage"):
+            if isinstance(data.get(key), str):
+                meta.setdefault(key, data[key])
+    return meta
+
+
+def check_readme(root: Path, report: Report, today: date):
+    readme = _first(root, ["README.md", "README.rst", "README.txt", "README"])
+    report.checks_run += 1
+    if readme is None:
+        report.add("readme.exists", "error", "No README found",
+                   "Add README.md saying what this is and how to use it.")
+        return ""
+    text = _read(readme)
+    report.checks_run += 6
+    if not re.search(r"^#\s+\S", text, re.M):
+        report.add("readme.title", "warning", "README has no top-level '# Title'",
+                   "Start with the project name as an H1.")
+    words = len(text.split())
+    if words < 80:
+        report.add("readme.length", "warning",
+                   f"README is only {words} words — thin for a first impression",
+                   "Add what it does, install, and one worked example.")
+    lower = text.lower()
+    if not any(word in lower for word in ("install", "quick start", "getting started", "usage")):
+        report.add("readme.install", "warning",
+                   "No install / quick start / usage section found",
+                   "Show the shortest path from clone to first result.")
+    if "```" not in text:
+        report.add("readme.example", "warning", "No code block or example in README",
+                   "Add a copy-pasteable example with its output.")
+    if "licen" not in lower:
+        report.add("readme.licence", "info", "README never mentions the licence",
+                   "Name the licence near the end, e.g. 'MIT licensed.'")
+    for pattern, label in PLACEHOLDER_PATTERNS:
+        if re.search(pattern, text, re.I):
+            report.add("readme.placeholder", "warning", label,
+                       "Finish it or remove the claim.")
+    # Images without alt text read as nothing to screen readers and
+    # as a broken icon when the image fails to load.
+    for alt, _src in re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", text):
+        if not alt.strip():
+            report.add("readme.image-alt", "info", "Image with empty alt text",
+                       "Describe the image in the ![...] text.")
+            break
+    _check_local_links(root, readme, text, report)
+    _check_stale_claims(text, report, today)
+    return text
+
+
+def _check_local_links(root: Path, readme: Path, text: str, report: Report):
+    report.checks_run += 1
+    broken = []
+    for _label, target in re.findall(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)", text):
+        if re.match(r"^(https?://|mailto:|#)", target):
+            continue
+        path_part = target.split("#")[0]
+        if path_part and not (readme.parent / path_part).exists():
+            broken.append(target)
+    for target in sorted(set(broken))[:5]:
+        report.add("readme.local-links", "error",
+                   f"README links to missing file: {target}",
+                   "Fix the path or remove the link.")
+
+
+def _check_stale_claims(text: str, report: Report, today: date):
+    report.checks_run += 2
+    years = [int(y) for y in re.findall(r"\b(20\d{2})\b", text)]
+    old = [y for y in years if y < today.year - 1]
+    if old and today.year not in years:
+        report.add("stale.year", "info",
+                   f"README mentions {min(old)} but not {today.year} — "
+                   "check dated claims still hold",
+                   "Update or date-stamp time-sensitive claims.")
+    if re.search(r"\b(latest|newest|current) version\b", text, re.I) and \
+            not re.search(r"\bv?\d+\.\d+\.\d+\b", text):
+        report.add("stale.version-claim", "info",
+                   "'Latest version' claim with no version number to check it against",
+                   "Name the version so readers can tell if it is stale.")
+
+
+def check_licence(root: Path, report: Report, today: date):
+    report.checks_run += 1
+    licence = _first(root, ["LICENSE", "LICENSE.md", "LICENSE.txt",
+                            "LICENCE", "LICENCE.md", "COPYING"])
+    if licence is None:
+        report.add("licence.exists", "error", "No licence file",
+                   "Add a LICENSE file — without one, nobody may reuse the code.")
+        return
+    text = _read(licence)
+    report.checks_run += 1
+    recognised = [name for name, marker in LICENCE_MARKERS.items()
+                  if marker.lower() in text.lower()]
+    if not recognised:
+        report.add("licence.recognised", "warning",
+                   "Licence file does not match a recognised licence text",
+                   "Use the standard text for MIT/Apache/GPL etc. so GitHub detects it.")
+    years = [int(y) for y in re.findall(r"copyright[^0-9]*(20\d{2})", text, re.I)]
+    if years and max(years) < today.year - 1:
+        report.add("licence.year", "info",
+                   f"Copyright year is {max(years)}; current year is {today.year}",
+                   "Refresh the copyright year if the project is active.")
+
+
+def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str):
+    project = _project_metadata(root)
+    description = (metadata.get("description") or project.get("description") or "").strip()
+    report.checks_run += 3
+    if not description:
+        report.add("metadata.description", "warning",
+                   "No repository description supplied or found in project files",
+                   "Set the GitHub description: one line, what it does, for whom.")
+    elif len(description) < 20:
+        report.add("metadata.description", "warning",
+                   f"Description is very short ({len(description)} characters)",
+                   "Say what it does and who it is for in one line.")
+    elif len(description) > 160:
+        report.add("metadata.description", "info",
+                   f"Description is {len(description)} characters; "
+                   "search results will truncate it",
+                   "Keep the first 160 characters self-contained.")
+
+    topics = metadata.get("topics") or []
+    if isinstance(topics, str):
+        topics = [t.strip() for t in topics.split(",") if t.strip()]
+    if not topics:
+        report.add("metadata.topics", "warning", "No topics supplied",
+                   "Add 3-8 topics so the repo is findable by subject.")
+    else:
+        if len(topics) < 3:
+            report.add("metadata.topics", "info",
+                       f"Only {len(topics)} topic(s) — 3-8 is a good range",
+                       "Add topics for language, domain and audience.")
+        bad = [t for t in topics if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", t)]
+        if bad:
+            report.add("metadata.topics", "warning",
+                       f"Topics must be lowercase with hyphens: {', '.join(bad)}",
+                       "Rename topics to lowercase-hyphen form.")
+
+    homepage = (metadata.get("homepage") or project.get("homepage") or "").strip()
+    if not homepage:
+        report.add("metadata.homepage", "info", "No homepage URL supplied",
+                   "Link the live demo or docs from the repo sidebar.")
+    elif not homepage.startswith("https://"):
+        report.add("metadata.homepage", "warning",
+                   f"Homepage is not an https URL: {homepage}",
+                   "Use the https address.")
+
+    version = project.get("version")
+    if version and readme_text:
+        report.checks_run += 1
+        claimed = set(re.findall(r"\bv(\d+\.\d+\.\d+)\b", readme_text))
+        if claimed and version not in claimed:
+            report.add("stale.version-mismatch", "warning",
+                       f"Project version is {version} but README mentions "
+                       f"{', '.join(sorted(claimed))}",
+                       "Update the README version claim.")
+
+
+def check_badges(readme_text: str, report: Report, metadata: dict):
+    report.checks_run += 1
+    badges = re.findall(r"!\[[^\]]*\]\((https?://[^)]+)\)", readme_text)
+    repo = (metadata.get("repo") or "").strip().strip("/")
+    for url in badges:
+        match = re.search(r"github\.com/([\w.-]+/[\w.-]+)/actions", url)
+        if match and repo and match.group(1).lower() != repo.lower():
+            report.add("badges.repo", "error",
+                       f"CI badge points at {match.group(1)}, not {repo}",
+                       "Point the badge at this repository's workflow.")
+    if badges and not any("actions" in url or "badge" in url for url in badges):
+        report.add("badges.ci", "info", "Badges present but none shows build status",
+                   "Add the CI workflow badge so health is visible at a glance.")
+
+
+def check_social_preview(root: Path, report: Report):
+    report.checks_run += 1
+    candidates = [root / "docs" / "social-preview.png",
+                  root / ".github" / "social-preview.png",
+                  root / "social-preview.png",
+                  root / "docs" / "social-preview.jpg"]
+    found = next((c for c in candidates if c.is_file()), None)
+    if found is None:
+        report.add("social-preview.exists", "warning",
+                   "No social preview image in the repo "
+                   "(docs/social-preview.png)",
+                   "Add a 1280x640 image and upload it in "
+                   "Settings > Social preview — links shared elsewhere "
+                   "otherwise use GitHub's default card.")
+        return
+    size = _png_size(found)
+    if size and size != (1280, 640):
+        report.add("social-preview.size", "warning",
+                   f"Social preview is {size[0]}x{size[1]}, GitHub wants 1280x640",
+                   "Resize to 1280x640 so it is not cropped.")
+    report.add("social-preview.uploaded", "info",
+               "Social preview source found; whether it is uploaded in "
+               "GitHub Settings cannot be checked from a checkout",
+               "Confirm Settings > Social preview shows this image.")
+
+
+def check_community_files(root: Path, report: Report):
+    report.checks_run += 3
+    if not _first(root, ["CONTRIBUTING.md", ".github/CONTRIBUTING.md",
+                         "docs/CONTRIBUTING.md"]):
+        report.add("community.contributing", "info", "No CONTRIBUTING guide",
+                   "Tell contributors how to run tests and open a pull request.")
+    templates = list((root / ".github" / "ISSUE_TEMPLATE").glob("*")) \
+        if (root / ".github" / "ISSUE_TEMPLATE").is_dir() else []
+    if not templates:
+        report.add("community.issue-templates", "info", "No issue templates",
+                   "Add bug/feature templates so reports arrive usable.")
+    workflows = list((root / ".github" / "workflows").glob("*.y*ml")) \
+        if (root / ".github" / "workflows").is_dir() else []
+    if not workflows:
+        report.add("community.ci", "warning", "No GitHub Actions workflow",
+                   "Run the tests in CI so the badge means something.")
+
+
+def lint(root, metadata=None, today=None, disabled=()):
+    root = Path(root)
+    report = Report(root=str(root))
+    today = today or date.today()
+    metadata = metadata or {}
+    readme_text = check_readme(root, report, today)
+    check_licence(root, report, today)
+    check_metadata(root, report, metadata, readme_text)
+    check_badges(readme_text, report, metadata)
+    check_social_preview(root, report)
+    check_community_files(root, report)
+    if disabled:
+        report.findings = [f for f in report.findings
+                           if f.check not in set(disabled)]
+    return report
+
+
+def format_text(report: Report) -> str:
+    lines = [f"Shopfront score: {report.score}/100 "
+             f"({len(report.errors)} error(s), {len(report.warnings)} warning(s), "
+             f"{report.checks_run} checks)"]
+    icons = {"error": "ERROR", "warning": "WARN ", "info": "INFO "}
+    for finding in report.findings:
+        lines.append(f"{icons[finding.severity]} [{finding.check}] {finding.message}")
+        if finding.fix:
+            lines.append(f"      fix: {finding.fix}")
+    if not report.findings:
+        lines.append("No findings. Shopfront looks tidy.")
+    return "\n".join(lines)
+
+
+def format_markdown(report: Report) -> str:
+    lines = [f"## Repo shopfront: {report.score}/100", "",
+             f"{len(report.errors)} error(s), {len(report.warnings)} warning(s) "
+             f"across {report.checks_run} checks.", ""]
+    if report.findings:
+        lines += ["| Severity | Check | Finding | Fix |", "|---|---|---|---|"]
+        for f in report.findings:
+            lines.append(f"| {f.severity} | `{f.check}` | {f.message} | {f.fix} |")
+    else:
+        lines.append("No findings. Shopfront looks tidy.")
+    return "\n".join(lines)

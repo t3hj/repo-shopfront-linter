@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "repo-shopfront-linter"
+version = "0.1.0"
+description = "Lint how a repository presents itself: README, description, topics, licence, social preview and stale claims"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Tehj Patel" }]
+
+[project.scripts]
+shopfront-linter = "shopfront_linter.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["shopfront_linter*"]

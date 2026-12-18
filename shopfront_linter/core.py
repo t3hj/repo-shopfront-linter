@@ -156,8 +156,12 @@ def check_readme(root: Path, report: Report, today: date):
     if "licen" not in lower:
         report.add("readme.licence", "info", "README never mentions the licence",
                    "Name the licence near the end, e.g. 'MIT licensed.'")
+    # Quoting a placeholder in code — documenting a check, showing an
+    # example — is not leaving one behind.
+    prose = re.sub(r"```.*?```", "", text, flags=re.S)
+    prose = re.sub(r"`[^`]*`", "", prose)
     for pattern, label in PLACEHOLDER_PATTERNS:
-        if re.search(pattern, text, re.I):
+        if re.search(pattern, prose, re.I):
             report.add("readme.placeholder", "warning", label,
                        "Finish it or remove the claim.")
     # Images without alt text read as nothing to screen readers and

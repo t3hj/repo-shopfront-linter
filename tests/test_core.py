@@ -106,6 +106,13 @@ class LintTests(unittest.TestCase):
             self.assertIn("readme.local-links", self.checks(report))
             self.assertIn("readme.placeholder", self.checks(report))
 
+    def test_placeholder_quoted_as_code_is_not_a_finding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            readme = GOOD_README + "\nIt flags `TODO` and `lorem ipsum`.\n"
+            report = lint(make_repo(tmp, readme=readme),
+                          metadata=GOOD_META, today=TODAY)
+            self.assertNotIn("readme.placeholder", self.checks(report))
+
     def test_badge_pointing_at_other_repo(self):
         with tempfile.TemporaryDirectory() as tmp:
             meta = dict(GOOD_META, repo="someone/else")

@@ -1,0 +1,66 @@
+name: Check Repo Shopfront
+description: Lint README, description, topics, licence, social preview and stale claims
+author: Tehj Patel
+branding:
+  icon: check-circle
+  color: green
+inputs:
+  path:
+    description: Repository root to check
+    required: false
+    default: "."
+  fail-on:
+    description: Lowest severity that fails the run (error, warning or never)
+    required: false
+    default: "error"
+  min-score:
+    description: Fail if the shopfront score is below this
+    required: false
+    default: "0"
+  description:
+    description: Repository description (defaults to the GitHub description)
+    required: false
+    default: ${{ github.event.repository.description }}
+  topics:
+    description: Comma-separated repository topics
+    required: false
+    default: ""
+  homepage:
+    description: Homepage URL (defaults to the GitHub homepage)
+    required: false
+    default: ${{ github.event.repository.homepage }}
+  repo:
+    description: owner/name used to check badge targets
+    required: false
+    default: ${{ github.repository }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Lint repository shopfront
+      shell: bash
+      env:
+        PYTHONPATH: ${{ github.action_path }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_MIN_SCORE: ${{ inputs.min-score }}
+        INPUT_DESCRIPTION: ${{ inputs.description }}
+        INPUT_TOPICS: ${{ inputs.topics }}
+        INPUT_HOMEPAGE: ${{ inputs.homepage }}
+        INPUT_REPO: ${{ inputs.repo }}
+      run: |
+        set +e
+        python -m shopfront_linter "$INPUT_PATH" \
+          --format markdown \
+          --fail-on "$INPUT_FAIL_ON" \
+          --min-score "$INPUT_MIN_SCORE" \
+          --description "$INPUT_DESCRIPTION" \
+          --topics "$INPUT_TOPICS" \
+          --homepage "$INPUT_HOMEPAGE" \
+          --repo "$INPUT_REPO" > shopfront-report.md
+        status=$?
+        cat shopfront-report.md
+        cat shopfront-report.md >> "$GITHUB_STEP_SUMMARY"
+        exit $status

@@ -26,6 +26,14 @@ Or clone and run it in place with Python 3.10 or newer.
 
 ## Quick start
 
+Run it on the checkout first:
+
+```bash
+shopfront-linter .
+```
+
+Add the GitHub-side metadata when you have it:
+
 ```bash
 shopfront-linter . \
   --description "Tidy tables from plain lists for maintainers" \

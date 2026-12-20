@@ -9,6 +9,8 @@ README with broken links, no topics, a badge pointing at another
 repository, a version claim from two releases ago — visitors read
 those signals in seconds and leave.
 
+![Shopfront Linter demo](docs/demo.gif)
+
 Repo Shopfront Linter checks the presentation layer in CI, so it
 stays tidy after the launch-week polish fades. Deterministic,
 local-first, standard library only: no account, no telemetry,

@@ -770,6 +770,24 @@ class Round30ShopfrontTests(unittest.TestCase):
                 "badges.repo",
                 [f.check for f in report.findings], url)
 
+    def test_homepage_credential_spellings_and_local_hosts(self):
+        for homepage in (
+                "https://docs.python.org/x?secretKey=SECRET",
+                "https://docs.python.org/x?X-Amz-Credential=AKIA",
+                "https://docs.python.org/x?jwt=SECRET",
+                "https://100.64.0.1",
+                "https://localhost.localdomain",
+                "https://foo.localdomain"):
+            report = self._lint(
+                {"README.md": "# Tool\n\ninstall licence\n"
+                 + "word " * 90 + "\n```\nx\n```\n"},
+                {"repo": "me/mine", "description": "x" * 30,
+                 "topics": ["a", "b", "c"],
+                 "homepage": homepage})
+            self.assertIn(
+                "metadata.homepage",
+                [f.check for f in report.findings], homepage)
+
 
 if __name__ == "__main__":
     unittest.main()

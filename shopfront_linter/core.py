@@ -127,9 +127,13 @@ def _is_private_ip(host: str) -> bool:
                 socket.inet_ntoa(socket.inet_aton(host)))
         except (OSError, ValueError):
             return False
+    # is_global is False for the CGNAT shared range
+    # (100.64.0.0/10) that is_private does not cover: a
+    # homepage there is no more reachable than 192.168.x.x.
     return (address.is_private or address.is_loopback
             or address.is_link_local or address.is_reserved
-            or address.is_unspecified)
+            or address.is_unspecified
+            or not address.is_global)
 
 
 def _read(path: Path) -> str:
@@ -704,7 +708,15 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                 r"secret|password|passwd|pwd|signature|sig|code|"
                 r"key|session|sessionid|otp|credential|"
                 r"private[_-]?key|auth[_-]?token|id[_-]?token|"
-                r"x-amz-signature|x-goog-signature)=",
+                # Camel-case and signed-URL spellings:
+                # secretKey, jwt, bearer and the
+                # X-Amz-Credential of a presigned URL
+                # published exactly like api_key did.
+                r"secret[_-]?key|signing[_-]?key|"
+                r"access[_-]?key|jwt|bearer|"
+                r"x-amz-signature|x-goog-signature|"
+                r"x-amz-credential|x-goog-credential|"
+                r"x-amz-security-token)=",
                 "?" + parts.query + "#" + parts.fragment):
             # A credential in the query is published in the
             # sidebar exactly like user:password@.
@@ -712,7 +724,9 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                        "Homepage URL carries embedded credentials",
                        "Remove the credential from the URL.")
         elif host in ("localhost", "example.com", "example.org",
-                      "example.net", "lvh.me") \
+                      "example.net", "lvh.me",
+                      "localhost.localdomain") \
+                or host.endswith(".localdomain") \
                 or host.endswith(".lvh.me") \
                 or host.startswith("127.") \
                 or host.endswith((".example.com", ".example.org",

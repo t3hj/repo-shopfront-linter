@@ -332,11 +332,14 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
             report.add("metadata.topics", "warning",
                        "Duplicate topics supplied",
                        "List each topic once.")
-        bad = [t for t in topics if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", t)]
+        # GitHub also rejects trailing/consecutive hyphens and
+        # topics over 50 characters; those passed as valid here.
+        bad = [t for t in topics if not re.fullmatch(
+            r"[a-z0-9]+(?:-[a-z0-9]+)*", t) or len(t) > 50]
         if bad:
             report.add("metadata.topics", "warning",
                        f"Topics must be lowercase with hyphens: {', '.join(bad)}",
-                       "Rename topics to lowercase-hyphen form.")
+                       "Use lowercase words joined by single hyphens, 50 characters at most.")
 
     homepage = (metadata.get("homepage") or project.get("homepage") or "").strip()
     if not homepage:

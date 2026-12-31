@@ -312,5 +312,16 @@ class CliTests(unittest.TestCase):
                           [f.check for f in report.findings])
 
 
+    def test_topics_github_would_reject_are_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            report = lint(root, today=TODAY, metadata={
+                "topics": ["a--b", "trailing-", "x" * 51, "fine-topic"]})
+            flagged = [f.message for f in report.findings
+                       if f.check == "metadata.topics"]
+            self.assertTrue(any("a--b" in m and "trailing-" in m
+                                for m in flagged), flagged)
+
+
 if __name__ == "__main__":
     unittest.main()

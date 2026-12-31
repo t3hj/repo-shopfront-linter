@@ -64,6 +64,7 @@ class Report:
     root: str
     findings: list = field(default_factory=list)
     checks_run: int = 0
+    disabled: list = field(default_factory=list)
 
     def add(self, check, severity, message, fix=""):
         assert severity in SEVERITIES
@@ -89,6 +90,7 @@ class Report:
             "root": self.root,
             "score": self.score,
             "checks_run": self.checks_run,
+            "disabled": list(self.disabled),
             "errors": len(self.errors),
             "warnings": len(self.warnings),
             "findings": [asdict(f) for f in self.findings],
@@ -415,6 +417,9 @@ def lint(root, metadata=None, today=None, disabled=()):
                 "unknown check(s) in disable list: " + ", ".join(unknown))
         report.findings = [f for f in report.findings
                            if f.check not in set(disabled)]
+        # Disabling every failing check must not read as a clean 100.
+        # The score stands, but the report names what was switched off.
+        report.disabled = sorted(set(disabled))
     return report
 
 
@@ -429,6 +434,9 @@ def format_text(report: Report) -> str:
             lines.append(f"      fix: {finding.fix}")
     if not report.findings:
         lines.append("No findings. Shopfront looks tidy.")
+    if report.disabled:
+        lines.append(f"Disabled checks ({len(report.disabled)}): "
+                     + ", ".join(report.disabled))
     return "\n".join(lines)
 
 
@@ -448,4 +456,7 @@ def format_markdown(report: Report) -> str:
                          f"{_cell(f.message)} | {_cell(f.fix)} |")
     else:
         lines.append("No findings. Shopfront looks tidy.")
+    if report.disabled:
+        lines += ["", f"Disabled checks ({len(report.disabled)}): "
+                  + ", ".join(f"`{name}`" for name in report.disabled)]
     return "\n".join(lines)

@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from shopfront_linter.cli import main
-from shopfront_linter.core import format_markdown, lint
+from shopfront_linter.core import format_markdown, format_text, lint
 
 TODAY = date(2026, 12, 18)
 GOOD_README = """# Widget
@@ -164,6 +164,18 @@ class LintTests(unittest.TestCase):
             report = lint(make_repo(tmp, licence=None), today=TODAY,
                           disabled=["licence.exists"])
             self.assertNotIn("licence.exists", self.checks(report))
+
+    def test_disabled_checks_are_named_in_every_format(self):
+        # A score earned by switching checks off must say so.
+        with tempfile.TemporaryDirectory() as tmp:
+            report = lint(make_repo(tmp, licence=None), metadata=GOOD_META,
+                          today=TODAY, disabled=["licence.exists"])
+            self.assertEqual(report.disabled, ["licence.exists"])
+            self.assertEqual(report.to_dict()["disabled"], ["licence.exists"])
+            self.assertIn("Disabled checks (1): licence.exists",
+                          format_text(report))
+            self.assertIn("Disabled checks (1): `licence.exists`",
+                          format_markdown(report))
 
     def test_too_many_and_duplicate_topics(self):
         with tempfile.TemporaryDirectory() as tmp:

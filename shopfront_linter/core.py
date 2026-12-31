@@ -7,6 +7,7 @@ for the source image in the repo and say so plainly.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import struct
@@ -104,6 +105,19 @@ class Report:
             "warnings": len(self.warnings),
             "findings": [asdict(f) for f in self.findings],
         }
+
+
+def _is_private_ip(host: str) -> bool:
+    """A homepage on a private, loopback or documentation IP
+    is a link no visitor can use, like localhost — and
+    192.168.x.x passed in silence."""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return (address.is_private or address.is_loopback
+            or address.is_link_local or address.is_reserved
+            or address.is_unspecified)
 
 
 def _read(path: Path) -> str:
@@ -448,18 +462,31 @@ def check_licence(root: Path, report: Report, today: date):
     # LICENSE-MIT, COPYING.LESSER, UNLICENSE and friends are
     # licence files GitHub recognises; an exact-name list
     # called those repos unlicensed.
-    licence = next(
-        (candidate for candidate in sorted(root.iterdir())
-         if candidate.is_file() and _inside(root, candidate)
-         and re.match(
-             r"(?i)(licen[cs]e|copying|unlicense)([._-].*)?$",
-             candidate.name)),
-        None) if root.is_dir() else None
-    if licence is None:
+    candidates = [
+        candidate for candidate in sorted(root.iterdir())
+        if candidate.is_file() and _inside(root, candidate)
+        and re.match(
+            r"(?i)(licen[cs]e|copying|unlicense)([._-].*)?$",
+            candidate.name)
+    ] if root.is_dir() else []
+    if not candidates:
         report.add("licence.exists", "error", "No licence file",
                    "Add a LICENSE file — without one, nobody may reuse the code.")
         return
+    # An empty LICENSE sorted before LICENSE-MIT and shadowed
+    # it: the repo read as unrecognised-licence while GitHub
+    # detected the MIT file beside it. Read the recognised
+    # candidate when there is one, else the first with text.
+    licence = candidates[0]
     text = _read(licence)
+    for candidate in candidates:
+        candidate_text = _read(candidate)
+        if any(marker.lower() in candidate_text.lower()
+               for marker in LICENCE_MARKERS.values()):
+            licence, text = candidate, candidate_text
+            break
+        if candidate_text.strip() and not text.strip():
+            licence, text = candidate, candidate_text
     report.ran("licence.recognised", "licence.year")
     recognised = [name for name, marker in LICENCE_MARKERS.items()
                   if marker.lower() in text.lower()]
@@ -553,7 +580,11 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                        "Remove the user:password@ from the URL.")
         elif host in ("localhost", "example.com", "example.org",
                       "example.net") or host.startswith("127.") \
-                or host == "::1" or "." not in host:
+                or host.endswith((".example.com", ".example.org",
+                                  ".example.net", ".localhost",
+                                  ".local", ".internal")) \
+                or host == "::1" or "." not in host \
+                or _is_private_ip(host):
             report.add("metadata.homepage", "warning",
                        f"Homepage points at {host}, which visitors "
                        "cannot reach",
@@ -617,10 +648,13 @@ def check_social_preview(root: Path, report: Report):
                           ".github/social-preview.png",
                           "social-preview.png",
                           "docs/social-preview.jpg",
+                          ".github/social-preview.jpg",
                           "docs/social-preview.jpeg",
+                          ".github/social-preview.jpeg",
                           "social-preview.jpg",
                           "social-preview.jpeg",
                           "docs/social-preview.gif",
+                          ".github/social-preview.gif",
                           "social-preview.gif"])
     if found is None:
         report.add("social-preview.exists", "warning",

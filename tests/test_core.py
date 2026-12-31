@@ -580,6 +580,26 @@ class CliTests(unittest.TestCase):
                     "badges.repo",
                     {f.check for f in report.findings}, badge)
 
+    def test_licence_choice_private_homepage_and_github_preview(self):
+        # An empty LICENSE shadowed LICENSE-MIT, a homepage
+        # on a LAN address passed, and a .github JPEG preview
+        # was not looked for.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp, licence="")
+            (root / "LICENSE-MIT").write_text(MIT)
+            (root / "docs" / "social-preview.png").unlink()
+            (root / ".github" / "social-preview.jpg").write_bytes(
+                png_bytes(1280, 640))
+            for homepage in ("https://192.168.1.10/admin",
+                             "https://10.0.0.5",
+                             "https://sub.example.com"):
+                report = lint(root, today=TODAY, metadata=dict(
+                    GOOD_META, homepage=homepage))
+                checks = {f.check for f in report.findings}
+                self.assertIn("metadata.homepage", checks, homepage)
+                self.assertNotIn("licence.recognised", checks)
+                self.assertNotIn("social-preview.exists", checks)
+
 
 if __name__ == "__main__":
     unittest.main()

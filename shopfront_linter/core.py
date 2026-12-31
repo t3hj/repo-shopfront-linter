@@ -362,7 +362,12 @@ def check_readme(root: Path, report: Report, today: date):
     report.ran("readme.title", "readme.length", "readme.install",
                "readme.example", "readme.licence",
                "readme.placeholder", "readme.image-alt")
-    if not re.search(r"^#\s+\S", text, re.M):
+    # A setext H1 (Title over ===) and an HTML <h1> render as
+    # the same top-level title on GitHub; only the ATX form
+    # counted, so those READMEs read as title-less.
+    if not (re.search(r"^#\s+\S", text, re.M)
+            or re.search(r"^\S[^\n]*\n=+\s*$", text, re.M)
+            or re.search(r"<h1\b[^>]*>\s*\S", text, re.I)):
         report.add("readme.title", "warning", "README has no top-level '# Title'",
                    "Start with the project name as an H1.")
     words = len(text.split())
@@ -398,31 +403,90 @@ def check_readme(root: Path, report: Report, today: date):
     # one a visitor can click: the placeholder check already
     # reads prose only, and the link check flagging a fenced
     # example as a broken link was an error on a tidy README.
-    for alt, _src in re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", prose):
-        if not alt.strip():
-            report.add("readme.image-alt", "info", "Image with empty alt text",
-                       "Describe the image in the ![...] text.")
-            break
+    # Reference-style and HTML images are images too: an
+    # empty-alt ![ ][img] or <img src> read as nothing to a
+    # screen reader and passed because only the inline form
+    # was read.
+    alts = [alt for alt, _src in
+            re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", prose)]
+    alts += re.findall(r"!\[([^\]]*)\]\[[^\]]*\]", prose)
+    html_images = re.findall(r"<img\b[^>]*>", prose, re.I)
+    html_alts = []
+    for tag in html_images:
+        match = re.search(r"""\balt\s*=\s*(?:"([^"]*)"|'([^']*)')""",
+                          tag, re.I)
+        html_alts.append(
+            (match.group(1) or match.group(2) or "") if match else "")
+    if any(not alt.strip() for alt in alts + html_alts):
+        report.add("readme.image-alt", "info", "Image with empty alt text",
+                   "Describe the image in the ![...] text.")
     _check_local_links(root, readme, prose, report)
     _check_stale_claims(text, report, today)
     return text
+
+
+def _heading_slugs(text: str):
+    """GitHub anchor slugs for a Markdown document's headings,
+    plus explicit HTML id/name anchors."""
+    slugs = set()
+    counts = {}
+
+    def add(heading):
+        slug = re.sub(r"[^\w\- ]", "", heading.strip().lower())
+        slug = slug.replace(" ", "-")
+        seen = counts.get(slug, 0)
+        counts[slug] = seen + 1
+        slugs.add(slug if not seen else f"{slug}-{seen}")
+
+    doc_lines = text.splitlines()
+    for i, line in enumerate(doc_lines):
+        match = re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if match:
+            add(match.group(1))
+        elif line.strip() and i + 1 < len(doc_lines) \
+                and re.fullmatch(r"=+|-+", doc_lines[i + 1].strip()):
+            add(line)
+    for anchor in re.findall(
+            r"""<(?:a|h[1-6])\b[^>]*\b(?:id|name)=["']([^"']+)["']""",
+            text, re.I):
+        slugs.add(anchor)
+    return slugs
 
 
 def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     report.ran("readme.local-links")
     # Inline links and images, reference-style definitions, and raw
     # HTML href/src. A broken demo image is the first thing a visitor
-    # sees, so images count exactly like links here.
-    targets = re.findall(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)", text)
+    # sees, so images count exactly like links here. The
+    # angle-bracket form [x](<docs/my file.md>) is how a path
+    # with a space is written; it matched nothing and a broken
+    # one passed.
+    targets = re.findall(
+        r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)", text)
+    targets += re.findall(r"!?\[[^\]]*\]\(<([^>]+)>"
+                          r"(?:\s+[\"'][^\"']*[\"'])?\)", text)
+    targets += re.findall(r"^\s{0,3}\[(?!\^)[^\]]+\]:\s*<([^>]+)>",
+                          text, re.M)
     targets += re.findall(r"^\s{0,3}\[(?!\^)[^\]]+\]:\s*(\S+)", text, re.M)
     targets += re.findall(r"""<(?:a|img)\b[^>]*\b(?:href|src)=["']([^"']+)["']""",
                           text, re.I)
     broken = []
+    own_slugs = None
     for target in targets:
-        # Any scheme (https, mailto, tel, data...), an in-page anchor,
-        # a protocol-relative URL, or a site-absolute path is not a
+        # An in-page anchor can be checked from the checkout:
+        # #no-such-heading is a link that goes nowhere, and it
+        # was skipped with the external schemes.
+        if target.startswith("#"):
+            if len(target) > 1:
+                if own_slugs is None:
+                    own_slugs = _heading_slugs(text)
+                if unquote(target[1:]) not in own_slugs:
+                    broken.append(target)
+            continue
+        # Any scheme (https, mailto, tel, data...), a
+        # protocol-relative URL, or a site-absolute path is not a
         # file in this checkout and cannot be checked from one.
-        if re.match(r"^([a-z][a-z0-9+.-]*:|#|//|/)", target, re.I):
+        if re.match(r"^([a-z][a-z0-9+.-]*:|//|/)", target, re.I):
             continue
         path_part = unquote(target.split("#")[0].split("?")[0]).strip("<>")
         if not path_part:

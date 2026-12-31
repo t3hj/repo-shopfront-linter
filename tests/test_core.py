@@ -600,6 +600,35 @@ class CliTests(unittest.TestCase):
                 self.assertNotIn("licence.recognised", checks)
                 self.assertNotIn("social-preview.exists", checks)
 
+    def test_readme_title_anchor_and_image_forms(self):
+        # A setext title read as no title, a #no-such-heading
+        # anchor and a broken angle-bracket link passed, and
+        # empty-alt reference/HTML images were not read.
+        with tempfile.TemporaryDirectory() as tmp:
+            readme = GOOD_README.replace(
+                "# Widget", "Widget\n======")
+            root = make_repo(tmp, readme=readme)
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertNotIn("readme.title",
+                             {f.check for f in report.findings})
+            (root / "README.md").write_text(
+                readme + "\n[ok](#install) [bad](#no-such-heading) "
+                "[angle](<docs/my file.md>) ![ ][img] "
+                '<img src="docs/guide.md">\n\n[img]: docs/guide.md\n')
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            checks = {f.check for f in report.findings}
+            messages = [f.message for f in report.findings
+                        if f.check == "readme.local-links"]
+            self.assertIn("readme.local-links", checks)
+            self.assertTrue(
+                any("#no-such-heading" in m for m in messages),
+                messages)
+            self.assertTrue(
+                any("my file" in m for m in messages), messages)
+            self.assertFalse(
+                any("#install" in m for m in messages), messages)
+            self.assertIn("readme.image-alt", checks)
+
 
 if __name__ == "__main__":
     unittest.main()

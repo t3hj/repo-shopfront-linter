@@ -1010,7 +1010,11 @@ def check_community_files(root: Path, report: Report):
     workflow_dir = root / ".github" / "workflows"
     def _has_jobs(path):
         # "jobs: {}" runs nothing, and a bare "jobs:" with no
-        # job under it is the same empty promise.
+        # job under it is the same empty promise. A flow
+        # mapping with a job in it runs that job.
+        if re.search(r"(?m)^jobs\s*:\s*\{\s*[^}\s]",
+                     _read(path)):
+            return True
         match = re.search(r"(?m)^jobs\s*:\s*(\{\})?\s*(?:#.*)?$",
                           _read(path))
         if not match or match.group(1):
@@ -1052,6 +1056,18 @@ def _validate_metadata(metadata: dict):
 def lint(root, metadata=None, today=None, disabled=()):
     root = Path(root)
     report = Report(root=str(root))
+    # Corrupt caller input is a clear ValueError, not a
+    # traceback deep in a check (today="2026" crashed on
+    # .year only when a README existed; disabled=123
+    # crashed iterating it; metadata=[] silently became {}).
+    if today is not None and not isinstance(today, date):
+        raise ValueError("today must be a date")
+    if metadata is not None and not isinstance(metadata, dict):
+        raise ValueError("metadata must be a dict")
+    if isinstance(disabled, str) or not isinstance(
+            disabled, (list, tuple, set, frozenset)) or not all(
+            isinstance(item, str) for item in disabled):
+        raise ValueError("disabled must be a list of check names")
     today = today or date.today()
     metadata = metadata or {}
     _validate_metadata(metadata)

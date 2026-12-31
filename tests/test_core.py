@@ -803,6 +803,33 @@ class Round30ShopfrontTests(unittest.TestCase):
             self.assertIn(check, checks)
 
 
+class TestLintInputsRound33(unittest.TestCase):
+    def test_corrupt_inputs_are_value_errors(self):
+        from shopfront_linter.core import lint
+        with tempfile.TemporaryDirectory() as tmp:
+            for kwargs in ({"today": "2026"},
+                           {"metadata": []},
+                           {"metadata": "x"},
+                           {"disabled": "readme.title"},
+                           {"disabled": 123}):
+                with self.assertRaises(ValueError, msg=str(kwargs)):
+                    lint(Path(tmp), **kwargs)
+
+    def test_inline_jobs_workflow_counts_as_ci(self):
+        from shopfront_linter.core import lint
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workflows = root / ".github" / "workflows"
+            workflows.mkdir(parents=True)
+            (workflows / "ci.yml").write_text(
+                "jobs: {build: {runs-on: ubuntu-latest, "
+                "steps: [{run: 'true'}]}}\n")
+            report = lint(root)
+            self.assertNotIn(
+                "community.ci",
+                [f.check for f in report.findings])
+
+
 class TestHomepageRound33(unittest.TestCase):
     def test_encoded_and_path_credentials_flag(self):
         from shopfront_linter.core import Report, check_metadata

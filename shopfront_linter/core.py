@@ -152,6 +152,32 @@ def _inside(root: Path, path: Path) -> bool:
     return resolved == root_resolved or root_resolved in resolved.parents
 
 
+def _prose(text: str) -> str:
+    """Markdown with fenced code and HTML comments removed.
+
+    Only ``` fences were stripped: a badge, title, TODO or
+    broken link quoted in a ~~~ fence or an HTML comment
+    counted as prose a visitor sees, flagging tidy READMEs
+    and satisfying checks the page never shows. An unclosed
+    fence quotes the rest of the file, as GitHub renders it."""
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    lines = []
+    fence_char = None
+    fence_len = 0
+    for line in text.splitlines():
+        match = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
+        if fence_char is None:
+            if match:
+                fence_char = match.group(1)[0]
+                fence_len = len(match.group(1))
+                continue
+            lines.append(line)
+        elif match and match.group(1)[0] == fence_char \
+                and len(match.group(1)) >= fence_len:
+            fence_char = None
+    return "\n".join(lines)
+
+
 def _first(root: Path, names):
     for name in names:
         candidate = root / name
@@ -377,7 +403,7 @@ def check_readme(root: Path, report: Report, today: date):
     # A heading inside a fenced code block renders as code,
     # not as the title: it counted, so a README whose only
     # "# Title" was a quoted example read as titled.
-    prose_only = re.sub(r"```.*?```", "", text, flags=re.S)
+    prose_only = _prose(text)
     # A setext H1 (Title over ===) and an HTML <h1> render as
     # the same top-level title on GitHub; only the ATX form
     # counted, so those READMEs read as title-less.
@@ -391,7 +417,9 @@ def check_readme(root: Path, report: Report, today: date):
         report.add("readme.length", "warning",
                    f"README is only {words} words — thin for a first impression",
                    "Add what it does, install, and one worked example.")
-    lower = text.lower()
+    # Install/licence words in a code block are evidence a
+    # visitor sees; in an HTML comment they are not.
+    lower = re.sub(r"<!--.*?-->", "", text, flags=re.S).lower()
     # Word boundaries: "how to uninstall" satisfied the install
     # check by substring, and "unlicensed" the licence one.
     if not re.search(r"\b(install\w*|quick start|getting started|usage)\b",
@@ -399,7 +427,7 @@ def check_readme(root: Path, report: Report, today: date):
         report.add("readme.install", "warning",
                    "No install / quick start / usage section found",
                    "Show the shortest path from clone to first result.")
-    if "```" not in text:
+    if not re.search(r"(?m)^\s{0,3}(?:```|~~~)", text):
         report.add("readme.example", "warning", "No code block or example in README",
                    "Add a copy-pasteable example with its output.")
     if not re.search(r"\blicen[cs]\w*", lower):
@@ -407,8 +435,7 @@ def check_readme(root: Path, report: Report, today: date):
                    "Name the licence near the end, e.g. 'MIT licensed.'")
     # Quoting a placeholder in code — documenting a check, showing an
     # example — is not leaving one behind.
-    prose = re.sub(r"```.*?```", "", text, flags=re.S)
-    prose = re.sub(r"`[^`]*`", "", prose)
+    prose = re.sub(r"`[^`]*`", "", prose_only)
     for pattern, label in PLACEHOLDER_PATTERNS:
         if re.search(pattern, prose, re.I):
             report.add("readme.placeholder", "warning", label,
@@ -454,6 +481,7 @@ def _heading_slugs(text: str):
         counts[slug] = seen + 1
         slugs.add(slug if not seen else f"{slug}-{seen}")
 
+    text = _prose(text)
     doc_lines = text.splitlines()
     for i, line in enumerate(doc_lines):
         match = re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
@@ -694,8 +722,7 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
     # A badge quoted in a code block is documentation, not a
     # badge: it flagged a wrong-repository error on a README
     # showing an example, and satisfied the CI check alone.
-    readme_text = re.sub(r"```.*?```", "", readme_text, flags=re.S)
-    readme_text = re.sub(r"`[^`]*`", "", readme_text)
+    readme_text = re.sub(r"`[^`]*`", "", _prose(readme_text))
     badges = re.findall(r"!\[[^\]]*\]\((https?://[^)]+)\)", readme_text)
     # An HTML <img> badge is the same badge; only the
     # Markdown form was read.

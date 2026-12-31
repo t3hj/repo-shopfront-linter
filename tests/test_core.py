@@ -689,5 +689,26 @@ class Round30ShopfrontTests(unittest.TestCase):
             "community.contributing",
             [f.check for f in report.findings])
 
+    def test_tilde_fence_and_html_comment_do_not_count_as_prose(self):
+        readme = (
+            "~~~\n# Not a title\n"
+            "![CI](https://github.com/other/repo/actions/"
+            "workflows/ci.yml/badge.svg)\n~~~\n\n"
+            "<!-- [x](missing.md) TODO -->\n"
+            "install licence\n" + "word " * 90
+            + "\n~~~\nexample\n~~~\n")
+        report = self._lint(
+            {"README.md": readme},
+            {"repo": "me/mine", "description": "x" * 30,
+             "topics": ["a", "b", "c"],
+             "homepage": "https://docs.python.org/x"})
+        checks = [f.check for f in report.findings]
+        self.assertIn("readme.title", checks)
+        self.assertNotIn("badges.repo", checks)
+        self.assertNotIn("readme.local-links", checks)
+        self.assertNotIn("readme.placeholder", checks)
+        self.assertNotIn("readme.example", checks)
+
+
 if __name__ == "__main__":
     unittest.main()

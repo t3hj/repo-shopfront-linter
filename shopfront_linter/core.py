@@ -472,14 +472,25 @@ def _heading_slugs(text: str):
     """GitHub anchor slugs for a Markdown document's headings,
     plus explicit HTML id/name anchors."""
     slugs = set()
-    counts = {}
 
     def add(heading):
+        # Inline markup is not heading text: "[Install](x)"
+        # slugged as "installx" and the real #install anchor
+        # read as broken.
+        heading = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", heading)
+        heading = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading)
+        heading = re.sub(r"<[^>]+>", "", heading)
+        heading = heading.replace("`", "")
         slug = re.sub(r"[^\w\- ]", "", heading.strip().lower())
         slug = slug.replace(" ", "-")
-        seen = counts.get(slug, 0)
-        counts[slug] = seen + 1
-        slugs.add(slug if not seen else f"{slug}-{seen}")
+        # GitHub suffixes until free: Foo, Foo, Foo-1 slug
+        # foo, foo-1, foo-1-1 — counting per base slug gave
+        # foo-1 twice and called #foo-1-1 broken.
+        candidate, suffix = slug, 0
+        while candidate in slugs:
+            suffix += 1
+            candidate = f"{slug}-{suffix}"
+        slugs.add(candidate)
 
     text = _prose(text)
     doc_lines = text.splitlines()
@@ -687,7 +698,13 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
         if parts.username or parts.password or re.search(
                 r"(?i)(?:^|[?&#;])(?:api[_-]?key|access[_-]?token|"
                 r"refresh[_-]?token|client[_-]?secret|auth|token|"
-                r"secret|password|signature)=",
+                # auth_token/passwd/session/code/key/sig and
+                # the signed-URL forms published in the
+                # sidebar exactly like api_key did.
+                r"secret|password|passwd|pwd|signature|sig|code|"
+                r"key|session|sessionid|otp|credential|"
+                r"private[_-]?key|auth[_-]?token|id[_-]?token|"
+                r"x-amz-signature|x-goog-signature)=",
                 "?" + parts.query + "#" + parts.fragment):
             # A credential in the query is published in the
             # sidebar exactly like user:password@.
@@ -695,7 +712,9 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                        "Homepage URL carries embedded credentials",
                        "Remove the credential from the URL.")
         elif host in ("localhost", "example.com", "example.org",
-                      "example.net") or host.startswith("127.") \
+                      "example.net", "lvh.me") \
+                or host.endswith(".lvh.me") \
+                or host.startswith("127.") \
                 or host.endswith((".example.com", ".example.org",
                                   ".example.net", ".localhost",
                                   ".local", ".internal")) \
@@ -729,6 +748,19 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
     badges += re.findall(
         r"""<img\b[^>]*\bsrc=["'](https?://[^"']+)["']""",
         readme_text, re.I)
+    # Reference-style badges render the same image:
+    # ![CI][ci] with the URL in a definition below was
+    # invisible to the wrong-repository check.
+    definitions = {
+        label.strip().lower(): url
+        for label, url in re.findall(
+            r"(?m)^\s{0,3}\[([^\]]+)\]:\s*<?(https?://[^\s>]+)>?",
+            readme_text)}
+    for alt, label in re.findall(
+            r"!\[([^\]]*)\]\[([^\]]*)\]", readme_text):
+        url = definitions.get((label or alt).strip().lower())
+        if url:
+            badges.append(url)
     repo = (metadata.get("repo") or "").strip().strip("/")
     # owner/name arrives as a URL or an SSH remote as often as
     # bare: every other form read as a badge pointing at the

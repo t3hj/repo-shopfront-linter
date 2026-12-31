@@ -710,5 +710,49 @@ class Round30ShopfrontTests(unittest.TestCase):
         self.assertNotIn("readme.example", checks)
 
 
+    def test_homepage_query_credentials_and_loopback_alias(self):
+        readme = "# T\n\ninstall licence\n" + "word " * 90
+        for homepage in (
+                "https://mysite.dev/?auth_token=zzz",
+                "https://mysite.dev/?passwd=zzz",
+                "https://mysite.dev/?session=zzz",
+                "https://mysite.dev/?code=zzz",
+                "https://mysite.dev/?x-amz-signature=zzz",
+                "https://lvh.me/",
+                "https://sub.lvh.me/"):
+            report = self._lint(
+                {"README.md": readme},
+                {"description": "x" * 30,
+                 "topics": ["a", "b", "c"],
+                 "homepage": homepage})
+            self.assertIn(
+                "metadata.homepage",
+                [f.check for f in report.findings], homepage)
+        report = self._lint(
+            {"README.md": readme},
+            {"description": "x" * 30, "topics": ["a", "b", "c"],
+             "homepage": "https://mysite.dev/?page=2"})
+        self.assertNotIn(
+            "metadata.homepage",
+            [f.check for f in report.findings])
+
+    def test_reference_badge_and_heading_slugs(self):
+        readme = (
+            "# Foo\n\n# Foo\n\n# Foo-1\n\n"
+            "## [Install](docs/guide.md)\n\n"
+            "install licence [a](#foo-1-1) [b](#install)\n"
+            + "word " * 90
+            + "\n![CI][ci]\n\n[ci]: https://github.com/"
+              "other/repo/actions/workflows/ci.yml/badge.svg\n")
+        report = self._lint(
+            {"README.md": readme, "docs/guide.md": "guide"},
+            {"repo": "me/mine", "description": "x" * 30,
+             "topics": ["a", "b", "c"],
+             "homepage": "https://docs.python.org/x"})
+        checks = [f.check for f in report.findings]
+        self.assertIn("badges.repo", checks)
+        self.assertNotIn("readme.local-links", checks)
+
+
 if __name__ == "__main__":
     unittest.main()

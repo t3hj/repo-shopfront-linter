@@ -16,6 +16,18 @@ from pathlib import Path
 
 SEVERITIES = ("error", "warning", "info")
 
+KNOWN_CHECKS = frozenset({
+    "readme.exists", "readme.title", "readme.length", "readme.install",
+    "readme.example", "readme.licence", "readme.placeholder",
+    "readme.image-alt", "readme.local-links", "stale.year",
+    "stale.version-claim", "licence.exists", "licence.recognised",
+    "licence.year", "metadata.description", "metadata.topics",
+    "metadata.homepage", "stale.version-mismatch", "badges.repo",
+    "badges.ci", "social-preview.exists", "social-preview.size",
+    "social-preview.uploaded", "community.contributing",
+    "community.issue-templates", "community.ci",
+})
+
 LICENCE_MARKERS = {
     "MIT": "MIT License",
     "Apache-2.0": "Apache License",
@@ -356,6 +368,12 @@ def lint(root, metadata=None, today=None, disabled=()):
     check_social_preview(root, report)
     check_community_files(root, report)
     if disabled:
+        unknown = sorted(set(disabled) - KNOWN_CHECKS)
+        if unknown:
+            # A typo here would silently leave the check running while
+            # the user believes it is off. Refuse instead.
+            raise ValueError(
+                "unknown check(s) in disable list: " + ", ".join(unknown))
         report.findings = [f for f in report.findings
                            if f.check not in set(disabled)]
     return report

@@ -176,6 +176,23 @@ class CliTests(unittest.TestCase):
             self.assertEqual(main([tmp, "--fail-on", "never",
                                    "--min-score", "99"]), 1)
 
+    def test_cli_rejects_bad_config_instead_of_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / ".shopfront.json").write_text("{not json")
+            self.assertEqual(main([tmp]), 2)
+            (root / ".shopfront.json").write_text(
+                json.dumps({"disable": "licence.exists"}))
+            self.assertEqual(main([tmp]), 2)
+            (root / ".shopfront.json").write_text(
+                json.dumps({"disable": ["licence.exits"]}))
+            self.assertEqual(main([tmp]), 2)
+
+    def test_cli_rejects_out_of_range_min_score(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp)
+            self.assertEqual(main([tmp, "--min-score", "101"]), 2)
+
     def test_cli_config_disables_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp, licence=None)

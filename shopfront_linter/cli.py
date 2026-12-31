@@ -38,8 +38,23 @@ def build_parser():
     return parser
 
 
-def main(argv=None) -> int:
+def _load_json(path, label):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ValueError(f"cannot read {label} {path}: {exc.strerror}")
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{label} {path} is not valid JSON: {exc.msg}")
+    if not isinstance(data, dict):
+        raise ValueError(f"{label} {path} must contain a JSON object")
+    return data
+
+
+def _main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if not 0 <= args.min_score <= 100:
+        print("--min-score must be between 0 and 100", file=sys.stderr)
+        return 2
     root = Path(args.path)
     if not root.is_dir():
         print(f"Not a directory: {root}", file=sys.stderr)
@@ -47,7 +62,7 @@ def main(argv=None) -> int:
 
     metadata = {}
     if args.metadata:
-        metadata.update(json.loads(Path(args.metadata).read_text(encoding="utf-8")))
+        metadata.update(_load_json(args.metadata, "metadata file"))
     for key in ("description", "topics", "homepage", "repo"):
         value = getattr(args, key)
         if value:
@@ -56,8 +71,16 @@ def main(argv=None) -> int:
     config_path = Path(args.config) if args.config else root / ".shopfront.json"
     disabled = []
     if config_path.is_file():
-        config = json.loads(config_path.read_text(encoding="utf-8"))
+        config = _load_json(config_path, "config file")
         disabled = config.get("disable", [])
+        if not isinstance(disabled, list) or not all(
+                isinstance(item, str) for item in disabled):
+            print("config 'disable' must be a list of check names",
+                  file=sys.stderr)
+            return 2
+        if not isinstance(config.get("metadata", {}), dict):
+            print("config 'metadata' must be a JSON object", file=sys.stderr)
+            return 2
         for key, value in config.get("metadata", {}).items():
             metadata.setdefault(key, value)
 
@@ -77,6 +100,14 @@ def main(argv=None) -> int:
     if args.fail_on == "warning" and (report.errors or report.warnings):
         return 1
     return 0
+
+
+def main(argv=None) -> int:
+    try:
+        return _main(argv)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

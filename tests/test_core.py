@@ -663,6 +663,31 @@ class Round30ShopfrontTests(unittest.TestCase):
                 f.check == "metadata.homepage"
                 for f in report.findings), homepage)
 
+    def test_code_quoted_badge_and_title_do_not_count(self):
+        readme = (
+            "```\n# Not a title\n"
+            "![CI](https://github.com/other/repo/actions/"
+            "workflows/ci.yml/badge.svg)\n```\n\n"
+            "install licence\n" + "word " * 90)
+        report = self._lint(
+            {"README.md": readme},
+            {"repo": "me/mine", "description": "x" * 30,
+             "topics": ["a", "b", "c"],
+             "homepage": "https://docs.python.org/x"})
+        checks = [f.check for f in report.findings]
+        self.assertIn("readme.title", checks)
+        self.assertNotIn("badges.repo", checks)
+
+    def test_empty_contributing_does_not_shadow_real_guide(self):
+        readme = "# T\n\ninstall licence\n" + "word " * 90
+        report = self._lint({
+            "README.md": readme,
+            "CONTRIBUTING.md": "",
+            ".github/CONTRIBUTING.md": "Run the tests.",
+        })
+        self.assertNotIn(
+            "community.contributing",
+            [f.check for f in report.findings])
 
 if __name__ == "__main__":
     unittest.main()

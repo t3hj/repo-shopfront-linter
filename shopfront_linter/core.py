@@ -374,12 +374,16 @@ def check_readme(root: Path, report: Report, today: date):
     report.ran("readme.title", "readme.length", "readme.install",
                "readme.example", "readme.licence",
                "readme.placeholder", "readme.image-alt")
+    # A heading inside a fenced code block renders as code,
+    # not as the title: it counted, so a README whose only
+    # "# Title" was a quoted example read as titled.
+    prose_only = re.sub(r"```.*?```", "", text, flags=re.S)
     # A setext H1 (Title over ===) and an HTML <h1> render as
     # the same top-level title on GitHub; only the ATX form
     # counted, so those READMEs read as title-less.
-    if not (re.search(r"^#\s+\S", text, re.M)
-            or re.search(r"^\S[^\n]*\n=+\s*$", text, re.M)
-            or re.search(r"<h1\b[^>]*>\s*\S", text, re.I)):
+    if not (re.search(r"^#\s+\S", prose_only, re.M)
+            or re.search(r"^\S[^\n]*\n=+\s*$", prose_only, re.M)
+            or re.search(r"<h1\b[^>]*>\s*\S", prose_only, re.I)):
         report.add("readme.title", "warning", "README has no top-level '# Title'",
                    "Start with the project name as an H1.")
     words = len(text.split())
@@ -687,6 +691,11 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
 
 def check_badges(readme_text: str, report: Report, metadata: dict):
     report.ran("badges.repo", "badges.ci")
+    # A badge quoted in a code block is documentation, not a
+    # badge: it flagged a wrong-repository error on a README
+    # showing an example, and satisfied the CI check alone.
+    readme_text = re.sub(r"```.*?```", "", readme_text, flags=re.S)
+    readme_text = re.sub(r"`[^`]*`", "", readme_text)
     badges = re.findall(r"!\[[^\]]*\]\((https?://[^)]+)\)", readme_text)
     # An HTML <img> badge is the same badge; only the
     # Markdown form was read.
@@ -779,10 +788,14 @@ def check_social_preview(root: Path, report: Report):
 def check_community_files(root: Path, report: Report):
     report.ran("community.contributing",
                "community.issue-templates", "community.ci")
-    contributing = _first(
-        root, ["CONTRIBUTING.md", ".github/CONTRIBUTING.md",
-               "docs/CONTRIBUTING.md"])
-    if not contributing or not _read(contributing).strip():
+    # An empty root CONTRIBUTING.md shadowed the real guide
+    # in .github/: any recognised location with text counts.
+    contributing = any(
+        (candidate := _first(root, [name])) is not None
+        and _read(candidate).strip()
+        for name in ("CONTRIBUTING.md", ".github/CONTRIBUTING.md",
+                     "docs/CONTRIBUTING.md"))
+    if not contributing:
         report.add("community.contributing", "info", "No CONTRIBUTING guide",
                    "Tell contributors how to run tests and open a pull request.")
     # config.yml only configures the template chooser, and an
@@ -881,7 +894,13 @@ def _plain(text) -> str:
         char for char in str(text)
         if ord(char) >= 0x20 and ord(char) != 0x7F
         and not 0x202A <= ord(char) <= 0x202E
-        and not 0x2066 <= ord(char) <= 0x2069)
+        and not 0x2066 <= ord(char) <= 0x2069
+        # Invisible format/tag characters make the finding
+        # read as words it does not hold.
+        and not 0x200B <= ord(char) <= 0x200F
+        and not 0x2060 <= ord(char) <= 0x206F
+        and ord(char) not in (0x00AD, 0x180E, 0xFEFF, 0x061C)
+        and not 0xE0000 <= ord(char) <= 0xE007F)
     return " ".join(cleaned.split())
 
 

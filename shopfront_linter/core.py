@@ -573,6 +573,11 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
 def check_badges(readme_text: str, report: Report, metadata: dict):
     report.ran("badges.repo", "badges.ci")
     badges = re.findall(r"!\[[^\]]*\]\((https?://[^)]+)\)", readme_text)
+    # An HTML <img> badge is the same badge; only the
+    # Markdown form was read.
+    badges += re.findall(
+        r"""<img\b[^>]*\bsrc=["'](https?://[^"']+)["']""",
+        readme_text, re.I)
     repo = (metadata.get("repo") or "").strip().strip("/")
     # owner/name arrives as a URL or an SSH remote as often as
     # bare: every other form read as a badge pointing at the
@@ -582,12 +587,26 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
     repo = re.sub(r"^git@github\.com:", "", repo, flags=re.I)
     repo = repo.removesuffix(".git").strip("/")
     for url in badges:
-        match = re.search(r"github\.com/([\w.-]+/[\w.-]+)/actions", url)
+        # The shields.io and codecov forms carry owner/repo
+        # too; a wrong-repository badge in either form passed
+        # because only github.com/.../actions was read.
+        match = (
+            re.search(r"github\.com/([\w.-]+/[\w.-]+)/actions", url)
+            or re.search(
+                r"img\.shields\.io/github/(?:actions/workflow/"
+                r"status|workflow/status)/([\w.-]+/[\w.-]+)/", url)
+            or re.search(r"codecov\.io/gh/([\w.-]+/[\w.-]+)/", url))
         if match and repo and match.group(1).lower() != repo.lower():
             report.add("badges.repo", "error",
                        f"CI badge points at {match.group(1)}, not {repo}",
                        "Point the badge at this repository's workflow.")
-    if badges and not any("actions" in url or "badge" in url for url in badges):
+    # A licence badge contains the word "badge" — it satisfied
+    # the build-status check on its own. Only a badge that
+    # actually reports a build or coverage run counts.
+    ci_markers = ("actions", "workflow/status", "codecov",
+                  "coveralls", "circleci", "travis")
+    if badges and not any(marker in url.lower()
+                          for url in badges for marker in ci_markers):
         report.add("badges.ci", "info", "Badges present but none shows build status",
                    "Add the CI workflow badge so health is visible at a glance.")
 

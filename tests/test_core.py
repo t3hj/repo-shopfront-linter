@@ -551,6 +551,35 @@ class CliTests(unittest.TestCase):
                 "metadata.homepage",
                 {f.check for f in report.findings})
 
+    def test_badge_forms_and_what_counts_as_ci(self):
+        # A licence badge satisfied the build-status check by
+        # containing the word "badge", and shields/codecov
+        # badges pointing at another repository passed.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp, readme=GOOD_README.replace(
+                "[![CI](https://github.com/acme/widget/actions/"
+                "workflows/ci.yml/badge.svg)]"
+                "(https://github.com/acme/widget/actions/"
+                "workflows/ci.yml)",
+                "![license](https://img.shields.io/badge/"
+                "license-MIT-blue)"))
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertIn("badges.ci",
+                          {f.check for f in report.findings})
+            for badge in (
+                    "![CI](https://img.shields.io/github/actions/"
+                    "workflow/status/other/repo/ci.yml)",
+                    "![cov](https://codecov.io/gh/other/repo/"
+                    "branch/main/graph/badge.svg)",
+                    '<img src="https://github.com/other/repo/'
+                    'actions/workflows/ci.yml/badge.svg">'):
+                (root / "README.md").write_text(
+                    GOOD_README + "\n" + badge + "\n")
+                report = lint(root, metadata=GOOD_META, today=TODAY)
+                self.assertIn(
+                    "badges.repo",
+                    {f.check for f in report.findings}, badge)
+
 
 if __name__ == "__main__":
     unittest.main()

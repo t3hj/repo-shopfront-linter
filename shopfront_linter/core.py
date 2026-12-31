@@ -407,11 +407,33 @@ def check_community_files(root: Path, report: Report):
                    "Run the tests in CI so the badge means something.")
 
 
+METADATA_KEYS = frozenset({"description", "topics", "homepage", "repo"})
+
+
+def _validate_metadata(metadata: dict):
+    # Config and metadata files are user input. A wrong type or a
+    # misspelt key must be a clear error, not a traceback deep in a
+    # check or a setting silently ignored.
+    unknown = sorted(set(metadata) - METADATA_KEYS)
+    if unknown:
+        raise ValueError("unknown metadata key(s): " + ", ".join(unknown))
+    for key in ("description", "homepage", "repo"):
+        if key in metadata and not isinstance(metadata[key], str):
+            raise ValueError(f"metadata '{key}' must be a string")
+    topics = metadata.get("topics", [])
+    if not isinstance(topics, str) and not (
+            isinstance(topics, list)
+            and all(isinstance(item, str) for item in topics)):
+        raise ValueError(
+            "metadata 'topics' must be a string or a list of strings")
+
+
 def lint(root, metadata=None, today=None, disabled=()):
     root = Path(root)
     report = Report(root=str(root))
     today = today or date.today()
     metadata = metadata or {}
+    _validate_metadata(metadata)
     readme_text = check_readme(root, report, today)
     check_licence(root, report, today)
     check_metadata(root, report, metadata, readme_text)

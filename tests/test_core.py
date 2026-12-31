@@ -263,6 +263,16 @@ class CliTests(unittest.TestCase):
             (root / ".shopfront.json").write_text(
                 json.dumps({"disable": ["licence.exits"]}))
             self.assertEqual(main([tmp]), 2)
+            # Wrong types and misspelt keys used to crash or vanish.
+            (root / ".shopfront.json").write_text(json.dumps(
+                {"metadata": {"topics": [123], "description": 42}}))
+            self.assertEqual(main([tmp]), 2)
+            (root / ".shopfront.json").write_text(json.dumps(
+                {"disbale": ["licence.exists"]}))
+            self.assertEqual(main([tmp]), 2)
+            (root / ".shopfront.json").write_text(json.dumps(
+                {"metadata": {"topic": ["cli"]}}))
+            self.assertEqual(main([tmp]), 2)
 
     def test_cli_rejects_out_of_range_min_score(self):
         with tempfile.TemporaryDirectory() as tmp:

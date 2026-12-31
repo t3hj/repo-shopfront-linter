@@ -72,6 +72,11 @@ def _main(argv=None) -> int:
     disabled = []
     if config_path.is_file():
         config = _load_json(config_path, "config file")
+        unknown = sorted(set(config) - {"disable", "metadata"})
+        if unknown:
+            print("unknown config key(s): " + ", ".join(unknown)
+                  + " (expected 'disable' and 'metadata')", file=sys.stderr)
+            return 2
         disabled = config.get("disable", [])
         if not isinstance(disabled, list) or not all(
                 isinstance(item, str) for item in disabled):

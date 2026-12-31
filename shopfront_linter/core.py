@@ -278,6 +278,18 @@ def _project_metadata(root: Path):
         if header:
             section = header.group(1).strip()
             continue
+        if section in ("project.urls", "tool.poetry.urls"):
+            # The standard PEP 621 home for a homepage is
+            # [project.urls] Homepage = "..."; reading only a
+            # bare homepage key called those projects
+            # homepage-less.
+            match = re.match(
+                r"""^\s*homepage\s*=\s*(?:"([^"]+)"|'([^']+)')""",
+                line, re.I)
+            if match:
+                meta.setdefault(
+                    "homepage", match.group(1) or match.group(2))
+            continue
         if section not in ("project", "tool.poetry"):
             continue
         match = re.match(
@@ -288,9 +300,29 @@ def _project_metadata(root: Path):
                             match.group(2) or match.group(3))
     package = root / "package.json"
     if package.is_file() and _inside(root, package):
+        def _no_duplicates(pairs):
+            obj = {}
+            for key, value in pairs:
+                if key in obj:
+                    raise ValueError(f"duplicate key {key!r}")
+                obj[key] = value
+            return obj
+
+        def _no_constants(name):
+            raise ValueError(f"non-JSON constant {name}")
+
         try:
-            data = json.loads(_read(package))
-        except json.JSONDecodeError:
+            data = json.loads(
+                _read(package), object_pairs_hook=_no_duplicates,
+                parse_constant=_no_constants)
+        except ValueError:
+            # Unreadable metadata is no metadata. Duplicate
+            # version keys kept the last copy and invented a
+            # README mismatch from it.
+            data = {}
+        if not isinstance(data, dict):
+            # A package.json holding a list or a string
+            # crashed the whole lint on data.get.
             data = {}
         for key in ("description", "version", "homepage"):
             if isinstance(data.get(key), str):

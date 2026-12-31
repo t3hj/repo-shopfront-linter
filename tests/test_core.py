@@ -524,6 +524,33 @@ class CliTests(unittest.TestCase):
                 self.assertTrue(messages, homepage)
                 self.assertNotIn("secret", " ".join(messages))
 
+    def test_corrupt_package_json_and_project_urls_homepage(self):
+        # A package.json holding a list crashed the lint, and
+        # duplicate version keys kept the last copy and
+        # invented a README mismatch. The PEP 621 homepage
+        # home, [project.urls], was never read.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            for content in ("[]", '"hello"', "42",
+                            '{"version": "1.2.3", "version": "9.9.9"}'):
+                (root / "package.json").write_text(content)
+                report = lint(root, metadata=GOOD_META, today=TODAY)
+                self.assertNotIn(
+                    "stale.version-mismatch",
+                    {f.check for f in report.findings}, content)
+            (root / "package.json").unlink()
+            (root / "pyproject.toml").write_text(
+                '[project]\nversion = "1.2.3"\n'
+                'description = "Tidy tables from plain lists"\n'
+                '[project.urls]\n'
+                'Homepage = "https://widget.acme.dev"\n')
+            meta = dict(GOOD_META)
+            del meta["homepage"]
+            report = lint(root, metadata=meta, today=TODAY)
+            self.assertNotIn(
+                "metadata.homepage",
+                {f.check for f in report.findings})
+
 
 if __name__ == "__main__":
     unittest.main()

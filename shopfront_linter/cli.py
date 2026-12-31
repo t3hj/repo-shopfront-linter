@@ -42,8 +42,20 @@ def build_parser():
 
 
 def _load_json(path, label):
+    def _no_duplicates(pairs):
+        # Duplicate keys: the parser kept the last disable
+        # list and the reader saw the first.
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(
+                    f"{label} {path} has a duplicate key {key!r}")
+            obj[key] = value
+        return obj
+
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(Path(path).read_text(encoding="utf-8"),
+                          object_pairs_hook=_no_duplicates)
     except OSError as exc:
         raise ValueError(f"cannot read {label} {path}: {exc.strerror}")
     except json.JSONDecodeError as exc:
@@ -73,6 +85,12 @@ def _main(argv=None) -> int:
 
     config_path = Path(args.config) if args.config else root / ".shopfront.json"
     disabled = []
+    if args.config and not config_path.is_file():
+        # An explicitly named config that does not exist was
+        # silently ignored: a typo ran every check the user
+        # believed they had disabled, or vice versa.
+        print(f"config file not found: {config_path}", file=sys.stderr)
+        return 2
     if config_path.is_file():
         config = _load_json(config_path, "config file")
         unknown = sorted(set(config) - {"disable", "metadata"})

@@ -423,5 +423,17 @@ class CliTests(unittest.TestCase):
                                 for m in flagged), flagged)
 
 
+    def test_missing_explicit_config_and_duplicate_keys(self):
+        # A named config that does not exist was silently
+        # ignored, and duplicate JSON keys kept the last list.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            self.assertEqual(
+                main([tmp, "--config", str(root / "nope.json")]), 2)
+            (root / ".shopfront.json").write_text(
+                '{"disable": [], "disable": ["licence.exists"]}')
+            self.assertEqual(main([tmp]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

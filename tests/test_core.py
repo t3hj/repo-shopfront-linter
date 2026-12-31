@@ -125,6 +125,18 @@ class LintTests(unittest.TestCase):
             self.assertNotIn("readme.local-links", self.checks(report))
             self.assertNotIn("readme.image-alt", self.checks(report))
 
+    def test_uninstall_and_unlicensed_do_not_satisfy_readme_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            readme = ("# Widget\n\n" + "word " * 90
+                      + "\nHow to uninstall it. It is unlicensed.\n\n"
+                      "```\nwidget --help\n```\n")
+            report = lint(make_repo(tmp, readme=readme),
+                          metadata=dict(GOOD_META, homepage="https://"),
+                          today=TODAY)
+            self.assertIn("readme.install", self.checks(report))
+            self.assertIn("readme.licence", self.checks(report))
+            self.assertIn("metadata.homepage", self.checks(report))
+
     def test_badge_pointing_at_other_repo(self):
         with tempfile.TemporaryDirectory() as tmp:
             meta = dict(GOOD_META, repo="someone/else")

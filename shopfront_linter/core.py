@@ -206,14 +206,17 @@ def check_readme(root: Path, report: Report, today: date):
                    f"README is only {words} words — thin for a first impression",
                    "Add what it does, install, and one worked example.")
     lower = text.lower()
-    if not any(word in lower for word in ("install", "quick start", "getting started", "usage")):
+    # Word boundaries: "how to uninstall" satisfied the install
+    # check by substring, and "unlicensed" the licence one.
+    if not re.search(r"\b(install\w*|quick start|getting started|usage)\b",
+                     lower):
         report.add("readme.install", "warning",
                    "No install / quick start / usage section found",
                    "Show the shortest path from clone to first result.")
     if "```" not in text:
         report.add("readme.example", "warning", "No code block or example in README",
                    "Add a copy-pasteable example with its output.")
-    if "licen" not in lower:
+    if not re.search(r"\blicen[cs]\w*", lower):
         report.add("readme.licence", "info", "README never mentions the licence",
                    "Name the licence near the end, e.g. 'MIT licensed.'")
     # Quoting a placeholder in code — documenting a check, showing an
@@ -370,7 +373,9 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
     if not homepage:
         report.add("metadata.homepage", "info", "No homepage URL supplied",
                    "Link the live demo or docs from the repo sidebar.")
-    elif not homepage.startswith("https://"):
+    elif not re.fullmatch(r"https://[^\s/]+(?:/\S*)?", homepage):
+        # "https://" alone, or a host with a space in it, passed
+        # the prefix test and linked nowhere.
         report.add("metadata.homepage", "warning",
                    f"Homepage is not an https URL: {homepage}",
                    "Use the https address.")

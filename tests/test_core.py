@@ -152,6 +152,28 @@ class LintTests(unittest.TestCase):
             report = lint(root, metadata=GOOD_META, today=TODAY)
             self.assertNotIn("readme.local-links", self.checks(report))
 
+    def test_broken_image_and_reference_links_are_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            readme = GOOD_README + (
+                "\n![demo](docs/missing.gif)\n"
+                "[guide][g]\n[g]: docs/missing.md\n"
+                '<img src="docs/missing.png">\n')
+            report = lint(make_repo(tmp, readme=readme),
+                          metadata=GOOD_META, today=TODAY)
+            messages = [f.message for f in report.findings
+                        if f.check == "readme.local-links"]
+            self.assertEqual(len(messages), 3, messages)
+
+    def test_non_file_links_are_not_local_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            readme = GOOD_README + (
+                "\n[call](tel:+441234567890) [mail](mailto:a@example.org) "
+                "[top](#widget) [site](/acme/widget) "
+                "[cdn](//example.org/x.png)\n")
+            report = lint(make_repo(tmp, readme=readme),
+                          metadata=GOOD_META, today=TODAY)
+            self.assertNotIn("readme.local-links", self.checks(report))
+
     def test_version_mismatch_is_stale_claim(self):
         with tempfile.TemporaryDirectory() as tmp:
             readme = GOOD_README.replace("v1.2.3", "v0.9.0")

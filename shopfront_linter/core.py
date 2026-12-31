@@ -218,11 +218,21 @@ def check_readme(root: Path, report: Report, today: date):
 
 def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     report.checks_run += 1
+    # Inline links and images, reference-style definitions, and raw
+    # HTML href/src. A broken demo image is the first thing a visitor
+    # sees, so images count exactly like links here.
+    targets = re.findall(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)", text)
+    targets += re.findall(r"^\s{0,3}\[(?!\^)[^\]]+\]:\s*(\S+)", text, re.M)
+    targets += re.findall(r"""<(?:a|img)\b[^>]*\b(?:href|src)=["']([^"']+)["']""",
+                          text, re.I)
     broken = []
-    for target in re.findall(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)", text):
-        if re.match(r"^(https?://|mailto:|#)", target):
+    for target in targets:
+        # Any scheme (https, mailto, tel, data...), an in-page anchor,
+        # a protocol-relative URL, or a site-absolute path is not a
+        # file in this checkout and cannot be checked from one.
+        if re.match(r"^([a-z][a-z0-9+.-]*:|#|//|/)", target, re.I):
             continue
-        path_part = unquote(target.split("#")[0]).strip("<>")
+        path_part = unquote(target.split("#")[0].split("?")[0]).strip("<>")
         if path_part and not (readme.parent / path_part).exists():
             broken.append(target)
     for target in sorted(set(broken))[:5]:

@@ -233,7 +233,15 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
         if re.match(r"^([a-z][a-z0-9+.-]*:|#|//|/)", target, re.I):
             continue
         path_part = unquote(target.split("#")[0].split("?")[0]).strip("<>")
-        if path_part and not (readme.parent / path_part).exists():
+        if not path_part:
+            continue
+        resolved = (readme.parent / path_part).resolve()
+        # A link climbing out of the checkout can exist on this
+        # machine and still be broken for every GitHub visitor.
+        if root.resolve() not in resolved.parents \
+                and resolved != root.resolve():
+            broken.append(target)
+        elif not resolved.exists():
             broken.append(target)
     for target in sorted(set(broken))[:5]:
         report.add("readme.local-links", "error",

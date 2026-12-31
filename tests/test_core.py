@@ -301,5 +301,16 @@ class CliTests(unittest.TestCase):
                              [f.check for f in report.findings])
 
 
+    def test_readme_link_escaping_the_repo_is_broken(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp) / "outside.md"
+            outside.write_text("exists here, not on GitHub")
+            root = make_repo(Path(tmp) / "repo",
+                             readme=GOOD_README + "\n[up](../outside.md)\n")
+            report = lint(root, today=TODAY)
+            self.assertIn("readme.local-links",
+                          [f.check for f in report.findings])
+
+
 if __name__ == "__main__":
     unittest.main()

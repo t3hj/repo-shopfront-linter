@@ -66,6 +66,14 @@ class Report:
     findings: list = field(default_factory=list)
     checks_run: int = 0
     disabled: list = field(default_factory=list)
+    evaluated: set = field(default_factory=set, repr=False)
+
+    def ran(self, *checks):
+        # Named, not counted by hand: the hand count said 20
+        # checks on a repo where all 26 known checks ran, and
+        # disabled checks still counted as run.
+        self.evaluated.update(checks)
+        self.checks_run = len(self.evaluated)
 
     def add(self, check, severity, message, fix=""):
         assert severity in SEVERITIES
@@ -133,7 +141,20 @@ def _png_size(path: Path):
             != struct.unpack(">I", head[29:33])[0]:
         return None
     width, height = struct.unpack(">II", head[16:24])
-    return (width, height) if width and height else None
+    # The rest of IHDR must be a PNG a browser would render:
+    # bit depth 99 / colour type 99 with a correct CRC read as
+    # a 1280x640 preview. Valid depth/colour pairs per spec,
+    # compression and filter methods are 0, interlace 0 or 1.
+    bit_depth, colour, compression, filter_method, interlace = head[24:29]
+    valid_depths = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8),
+                    4: (8, 16), 6: (8, 16)}
+    if bit_depth not in valid_depths.get(colour, ()) \
+            or compression != 0 or filter_method != 0 \
+            or interlace not in (0, 1):
+        return None
+    if not (0 < width < 2**31 and 0 < height < 2**31):
+        return None
+    return (width, height)
 
 
 def _jpeg_size(path: Path):
@@ -197,13 +218,15 @@ def check_readme(root: Path, report: Report, today: date):
                            ".github/README.txt", ".github/README",
                            "docs/README.md", "docs/README.rst",
                            "docs/README.txt", "docs/README"])
-    report.checks_run += 1
+    report.ran("readme.exists")
     if readme is None:
         report.add("readme.exists", "error", "No README found",
                    "Add README.md saying what this is and how to use it.")
         return ""
     text = _read(readme)
-    report.checks_run += 6
+    report.ran("readme.title", "readme.length", "readme.install",
+               "readme.example", "readme.licence",
+               "readme.placeholder", "readme.image-alt")
     if not re.search(r"^#\s+\S", text, re.M):
         report.add("readme.title", "warning", "README has no top-level '# Title'",
                    "Start with the project name as an H1.")
@@ -251,7 +274,7 @@ def check_readme(root: Path, report: Report, today: date):
 
 
 def _check_local_links(root: Path, readme: Path, text: str, report: Report):
-    report.checks_run += 1
+    report.ran("readme.local-links")
     # Inline links and images, reference-style definitions, and raw
     # HTML href/src. A broken demo image is the first thing a visitor
     # sees, so images count exactly like links here.
@@ -284,7 +307,7 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
 
 
 def _check_stale_claims(text: str, report: Report, today: date):
-    report.checks_run += 2
+    report.ran("stale.year", "stale.version-claim")
     years = [int(y) for y in re.findall(r"\b(20\d{2})\b", text)]
     old = [y for y in years if y < today.year - 1]
     if old and today.year not in years:
@@ -300,7 +323,7 @@ def _check_stale_claims(text: str, report: Report, today: date):
 
 
 def check_licence(root: Path, report: Report, today: date):
-    report.checks_run += 1
+    report.ran("licence.exists")
     # LICENSE-MIT, COPYING.LESSER, UNLICENSE and friends are
     # licence files GitHub recognises; an exact-name list
     # called those repos unlicensed.
@@ -315,7 +338,7 @@ def check_licence(root: Path, report: Report, today: date):
                    "Add a LICENSE file — without one, nobody may reuse the code.")
         return
     text = _read(licence)
-    report.checks_run += 1
+    report.ran("licence.recognised", "licence.year")
     recognised = [name for name, marker in LICENCE_MARKERS.items()
                   if marker.lower() in text.lower()]
     if not recognised:
@@ -339,7 +362,8 @@ def check_licence(root: Path, report: Report, today: date):
 def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str):
     project = _project_metadata(root)
     description = (metadata.get("description") or project.get("description") or "").strip()
-    report.checks_run += 3
+    report.ran("metadata.description", "metadata.topics",
+               "metadata.homepage")
     if not description:
         report.add("metadata.description", "warning",
                    "No repository description supplied or found in project files",
@@ -396,7 +420,7 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
 
     version = project.get("version")
     if version and readme_text:
-        report.checks_run += 1
+        report.ran("stale.version-mismatch")
         claimed = set(re.findall(r"\bv(\d+\.\d+\.\d+)\b", readme_text))
         if claimed and version not in claimed:
             report.add("stale.version-mismatch", "warning",
@@ -406,7 +430,7 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
 
 
 def check_badges(readme_text: str, report: Report, metadata: dict):
-    report.checks_run += 1
+    report.ran("badges.repo", "badges.ci")
     badges = re.findall(r"!\[[^\]]*\]\((https?://[^)]+)\)", readme_text)
     repo = (metadata.get("repo") or "").strip().strip("/")
     for url in badges:
@@ -421,7 +445,7 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
 
 
 def check_social_preview(root: Path, report: Report):
-    report.checks_run += 1
+    report.ran("social-preview.exists")
     candidates = [root / "docs" / "social-preview.png",
                   root / ".github" / "social-preview.png",
                   root / "social-preview.png",
@@ -435,6 +459,7 @@ def check_social_preview(root: Path, report: Report):
                    "Settings > Social preview — links shared elsewhere "
                    "otherwise use GitHub's default card.")
         return
+    report.ran("social-preview.size", "social-preview.uploaded")
     size = _image_size(found)
     if size is None:
         report.add("social-preview.size", "warning",
@@ -451,7 +476,8 @@ def check_social_preview(root: Path, report: Report):
 
 
 def check_community_files(root: Path, report: Report):
-    report.checks_run += 3
+    report.ran("community.contributing",
+               "community.issue-templates", "community.ci")
     if not _first(root, ["CONTRIBUTING.md", ".github/CONTRIBUTING.md",
                          "docs/CONTRIBUTING.md"]):
         report.add("community.contributing", "info", "No CONTRIBUTING guide",
@@ -527,6 +553,10 @@ def lint(root, metadata=None, today=None, disabled=()):
         # Disabling every failing check must not read as a clean 100.
         # The score stands, but the report names what was switched off.
         report.disabled = sorted(set(disabled))
+        # A disabled check did not run for this report, however
+        # it was evaluated before filtering.
+        report.checks_run = len(
+            report.evaluated - set(report.disabled))
     return report
 
 

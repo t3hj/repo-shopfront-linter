@@ -390,6 +390,28 @@ class CliTests(unittest.TestCase):
             self.assertIn("community.issue-templates", checks)
             self.assertIn("community.ci", checks)
 
+    def test_checks_run_counts_named_checks_not_hand_totals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertEqual(report.checks_run, 26)
+            disabled = lint(root, metadata=GOOD_META, today=TODAY,
+                            disabled=["licence.exists",
+                                      "social-preview.size"])
+            self.assertEqual(disabled.checks_run, 24)
+
+    def test_bogus_ihdr_fields_are_not_a_preview(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            ihdr = struct.pack(">IIBBBBB", 1280, 640, 99, 99, 9, 9, 9)
+            png = (b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13)
+                   + b"IHDR" + ihdr + struct.pack(
+                       ">I", zlib.crc32(b"IHDR" + ihdr) & 0xFFFFFFFF))
+            (root / "docs" / "social-preview.png").write_bytes(png)
+            checks = [f.check for f in lint(
+                root, metadata=GOOD_META, today=TODAY).findings]
+            self.assertIn("social-preview.size", checks)
+
     def test_topics_github_would_reject_are_flagged(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp)

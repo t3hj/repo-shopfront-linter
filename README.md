@@ -14,12 +14,14 @@ those signals in seconds and leave.
 Repo Shopfront Linter checks the presentation layer in CI, so it
 stays tidy after the launch-week polish fades. Deterministic,
 local-first, standard library only: no account, no telemetry,
-nothing uploaded. Current release: v0.1.0 (2026).
+nothing uploaded. Current release: v0.1.0 (2026). Status: early —
+the package is alpha and is not on PyPI; the GitHub Action is
+published under the moving `v1` major tag.
 
 ## Install
 
 ```bash
-pip install "git+https://github.com/t3hj/repo-shopfront-linter.git"
+pip install "git+https://github.com/t3hj/repo-shopfront-linter.git@v0.1.0"
 ```
 
 Or clone and run it in place with Python 3.10 or newer.
@@ -38,7 +40,7 @@ Add the GitHub-side metadata when you have it:
 shopfront-linter . \
   --description "Tidy tables from plain lists for maintainers" \
   --topics "cli,python,tables" \
-  --homepage "https://t3hj.github.io/repo-shopfront-linter/" \
+  --homepage "https://example.org/widget" \
   --repo "acme/widget"
 ```
 
@@ -52,7 +54,7 @@ fallback for description and version.
 ## Example output
 
 ```text
-Shopfront score: 73/100 (1 error(s), 2 warning(s), 20 checks)
+Shopfront score: 80/100 (1 error(s), 1 warning(s), 20 checks)
 ERROR [licence.exists] No licence file
       fix: Add a LICENSE file — without one, nobody may reuse the code.
 WARN  [metadata.topics] No topics supplied
@@ -72,7 +74,7 @@ drift, not a quality grade.
 | Area | Checks |
 |---|---|
 | README | Exists, H1 title, not thin, install/usage section, code example, licence mentioned, image alt text |
-| Links | Local README links point at files that exist |
+| Links | Local README links and images (inline, reference-style and HTML) point at files that exist |
 | Placeholders | `TODO`, `TBD`, `lorem ipsum`, unfilled template text |
 | Licence | File present, standard licence text GitHub can detect, copyright year |
 | Metadata | Description length, 3–8 lowercase-hyphen topics, https homepage |
@@ -95,6 +97,21 @@ drift, not a quality grade.
 The report lands in the job summary as a table. `fail-on` takes
 `error` (the default), `warning` or `never`.
 
+| Input | Default | What it does |
+|---|---|---|
+| `path` | `.` | Repository root to check |
+| `fail-on` | `error` | Lowest severity that fails the run: `error`, `warning` or `never` |
+| `min-score` | `0` | Fail if the shopfront score is below this |
+| `description` | Repository description | Checked for presence and length |
+| `topics` | *(none)* | Comma-separated repository topics; pass them, there is no default |
+| `homepage` | Repository homepage | Checked for an https URL |
+| `repo` | This repository | `owner/name` used to check badge targets |
+
+`v1` is a moving major tag, as is normal for Marketplace actions.
+For an immutable build, pin the full commit SHA of a release instead
+of `@v1`, and check the inputs above against the version you pin: an
+input a pinned version does not know is only a warning in the log.
+
 ## Configuration
 
 Drop a `.shopfront.json` in the repository root to disable checks
@@ -107,8 +124,11 @@ that do not fit, or to pin the metadata:
 }
 ```
 
-Output formats: `--format text` (default), `json` for tooling, and
-`markdown` for pull request comments.
+Disabled checks are named in every output format, so a score earned
+by switching checks off cannot pass as a clean one. Unknown check
+names, unknown config keys and wrongly typed metadata are errors,
+not silent no-ops. Output formats: `--format text` (default), `json`
+for tooling, and `markdown` for pull request comments.
 
 ## What it cannot check
 

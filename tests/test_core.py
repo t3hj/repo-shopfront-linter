@@ -292,5 +292,14 @@ class CliTests(unittest.TestCase):
             self.assertEqual(main([tmp]), 0)
 
 
+    def test_licence_copyright_range_is_current_at_its_end_year(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp, licence=MIT.replace(
+                "Copyright (c) 2026", "Copyright (c) 2020-2026"))
+            report = lint(root, today=TODAY)
+            self.assertNotIn("licence.year",
+                             [f.check for f in report.findings])
+
+
 if __name__ == "__main__":
     unittest.main()

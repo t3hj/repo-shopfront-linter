@@ -132,6 +132,26 @@ class LintTests(unittest.TestCase):
             report = lint(root, metadata=GOOD_META, today=TODAY)
             self.assertIn("social-preview.size", self.checks(report))
 
+    def test_social_preview_jpeg_wrong_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / "docs" / "social-preview.png").unlink()
+            # Minimal JPEG: SOI, then SOF0 carrying 800x400.
+            sof = b"\xff\xc0" + struct.pack(">H", 17) + b"\x08" + \
+                struct.pack(">HH", 400, 800) + b"\x03" + b"\x00" * 9
+            (root / "docs" / "social-preview.jpg").write_bytes(
+                b"\xff\xd8" + sof)
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertIn("social-preview.size", self.checks(report))
+
+    def test_local_link_with_encoded_space(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp, readme=GOOD_README +
+                             "\n[notes](docs/my%20notes.md)\n")
+            (root / "docs" / "my notes.md").write_text("# Notes\n")
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertNotIn("readme.local-links", self.checks(report))
+
     def test_version_mismatch_is_stale_claim(self):
         with tempfile.TemporaryDirectory() as tmp:
             readme = GOOD_README.replace("v1.2.3", "v0.9.0")

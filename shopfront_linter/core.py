@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import struct
+from urllib.parse import unquote
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
@@ -120,6 +121,31 @@ def _png_size(path: Path):
     return struct.unpack(">II", head[16:24])
 
 
+def _jpeg_size(path: Path):
+    """(width, height) from a JPEG start-of-frame marker, or None."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if data[:2] != b"\xff\xd8":
+        return None
+    i = 2
+    while i + 9 < len(data):
+        if data[i] != 0xFF:
+            return None
+        marker = data[i + 1]
+        if marker in (0xC0, 0xC1, 0xC2):
+            height, width = struct.unpack(">HH", data[i + 5:i + 9])
+            return (width, height)
+        length = struct.unpack(">H", data[i + 2:i + 4])[0]
+        i += 2 + length
+    return None
+
+
+def _image_size(path: Path):
+    return _png_size(path) or _jpeg_size(path)
+
+
 def _project_metadata(root: Path):
     """Description/version/homepage from pyproject.toml or package.json."""
     meta = {}
@@ -194,7 +220,7 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     for target in re.findall(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)", text):
         if re.match(r"^(https?://|mailto:|#)", target):
             continue
-        path_part = target.split("#")[0]
+        path_part = unquote(target.split("#")[0]).strip("<>")
         if path_part and not (readme.parent / path_part).exists():
             broken.append(target)
     for target in sorted(set(broken))[:5]:
@@ -336,8 +362,12 @@ def check_social_preview(root: Path, report: Report):
                    "Settings > Social preview — links shared elsewhere "
                    "otherwise use GitHub's default card.")
         return
-    size = _png_size(found)
-    if size and size != (1280, 640):
+    size = _image_size(found)
+    if size is None:
+        report.add("social-preview.size", "warning",
+                   "Social preview image could not be read as PNG or JPEG",
+                   "Use a 1280x640 PNG or JPEG.")
+    elif size != (1280, 640):
         report.add("social-preview.size", "warning",
                    f"Social preview is {size[0]}x{size[1]}, GitHub wants 1280x640",
                    "Resize to 1280x640 so it is not cropped.")

@@ -751,8 +751,14 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
         # A trailing dot is the same host to DNS:
         # localhost. and example.com. passed as public.
         host = (parts.hostname or "").lower().rstrip(".")
+        # Percent-encoded keys (%74oken=) and a path
+        # parameter (;token=, /token=) publish the same
+        # credential as ?token=; decode before matching.
+        credential_text = unquote(
+            "?" + parts.query + "#" + parts.fragment
+            + ";" + parts.path)
         if parts.username or parts.password or re.search(
-                r"(?i)(?:^|[?&#;])(?:api[_-]?key|access[_-]?token|"
+                r"(?i)(?:^|[?&#;/])(?:api[_-]?key|access[_-]?token|"
                 r"refresh[_-]?token|client[_-]?secret|auth|token|"
                 # auth_token/passwd/session/code/key/sig and
                 # the signed-URL forms published in the
@@ -768,18 +774,34 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                 r"access[_-]?key|jwt|bearer|"
                 r"x-amz-signature|x-goog-signature|"
                 r"x-amz-credential|x-goog-credential|"
-                r"x-amz-security-token)=",
-                "?" + parts.query + "#" + parts.fragment):
+                r"x-amz-security-token|session[_-]?id|"
+                r"account[_-]?key|"
+                r"[a-z0-9_-]*_(?:secret|token|password)"
+                r"(?:_[a-z0-9]+)*|x-api-key)=",
+                credential_text):
             # A credential in the query is published in the
             # sidebar exactly like user:password@.
             report.add("metadata.homepage", "warning",
                        "Homepage URL carries embedded credentials",
                        "Remove the credential from the URL.")
+        # Wildcard-DNS loopback (127-0-0-1.sslip.io,
+        # 192.168.1.1.nip.io, *.localtest.me) resolves to
+        # the embedded private address, not a public site.
         elif host in ("localhost", "example.com", "example.org",
-                      "example.net", "lvh.me",
+                      "example.net", "lvh.me", "localtest.me",
+                      "vcap.me",
                       "localhost.localdomain") \
                 or host.endswith(".localdomain") \
-                or host.endswith(".lvh.me") \
+                or host.endswith((".lvh.me", ".localtest.me",
+                                  ".vcap.me")) \
+                or (host.endswith((".nip.io", ".sslip.io",
+                                   ".traefik.me"))
+                    and any(_is_private_ip(candidate)
+                            for candidate in re.findall(
+                                r"\d{1,3}(?:[.-]\d{1,3}){3}",
+                                host)
+                            for candidate in
+                            [candidate.replace("-", ".")])) \
                 or host.startswith("127.") \
                 or host.endswith((".example.com", ".example.org",
                                   ".example.net", ".localhost",

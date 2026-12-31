@@ -803,6 +803,45 @@ class Round30ShopfrontTests(unittest.TestCase):
             self.assertIn(check, checks)
 
 
+class TestHomepageRound33(unittest.TestCase):
+    def test_encoded_and_path_credentials_flag(self):
+        from shopfront_linter.core import Report, check_metadata
+        for homepage in (
+                "https://mysite.dev/?%74oken=abc",
+                "https://mysite.dev/path;token=abc",
+                "https://mysite.dev/?session_id=abc",
+                "https://mysite.dev/?aws_secret_access_key=abc",
+                "https://mysite.dev/?AccountKey=abc",
+                "https://mysite.dev/?x-api-key=abc"):
+            report = Report("x")
+            with tempfile.TemporaryDirectory() as tmp:
+                check_metadata(
+                    Path(tmp), report,
+                    {"description": "x" * 30,
+                     "topics": ["a", "b", "c"],
+                     "homepage": homepage}, "")
+            self.assertTrue(any(
+                "credentials" in f.message
+                for f in report.findings), homepage)
+
+    def test_wildcard_dns_loopback_flagged(self):
+        from shopfront_linter.core import Report, check_metadata
+        for homepage in (
+                "https://127-0-0-1.sslip.io",
+                "https://192.168.1.1.nip.io",
+                "https://foo.localtest.me"):
+            report = Report("x")
+            with tempfile.TemporaryDirectory() as tmp:
+                check_metadata(
+                    Path(tmp), report,
+                    {"description": "x" * 30,
+                     "topics": ["a", "b", "c"],
+                     "homepage": homepage}, "")
+            self.assertTrue(any(
+                "cannot reach" in f.message
+                for f in report.findings), homepage)
+
+
 class TestBadgeHostsRound33(unittest.TestCase):
     def test_spoof_hosts_do_not_count_as_ci(self):
         from shopfront_linter.core import Report, check_badges

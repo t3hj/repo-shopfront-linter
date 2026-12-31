@@ -181,7 +181,33 @@ def _png_size(path: Path):
         return None
     if not (0 < width < 2**31 and 0 < height < 2**31):
         return None
-    return (width, height)
+    # A header is not an image: IHDR+IEND with no IDAT (33-45
+    # bytes) read as a perfect 1280x640 preview and renders as
+    # nothing. Walk the chunks — seeking past their data, so a
+    # huge file costs no memory — and require image data and
+    # the terminating IEND inside the file.
+    try:
+        file_size = path.stat().st_size
+        offset = 8
+        seen_idat = False
+        with path.open("rb") as handle:
+            while offset + 8 <= file_size:
+                handle.seek(offset)
+                header = handle.read(8)
+                if len(header) < 8:
+                    return None
+                length = struct.unpack(">I", header[:4])[0]
+                kind = header[4:8]
+                if offset + 12 + length > file_size:
+                    return None
+                if kind == b"IDAT":
+                    seen_idat = True
+                elif kind == b"IEND":
+                    return (width, height) if seen_idat else None
+                offset += 12 + length
+    except OSError:
+        return None
+    return None
 
 
 def _jpeg_size(path: Path):
@@ -193,6 +219,7 @@ def _jpeg_size(path: Path):
     if data[:2] != b"\xff\xd8":
         return None
     i = 2
+    size = None
     while i + 9 < len(data):
         if data[i] != 0xFF:
             return None
@@ -207,13 +234,33 @@ def _jpeg_size(path: Path):
             if length < 8:
                 return None
             height, width = struct.unpack(">HH", data[i + 5:i + 9])
-            return (width, height) if width and height else None
+            if not width or not height:
+                return None
+            size = (width, height)
+        elif marker == 0xDA:  # start of scan: actual image data
+            return size
+        elif marker == 0xD9:  # end of image before any scan
+            return None
         i += 2 + length
     return None
 
 
+def _gif_size(path: Path):
+    """(width, height) from a GIF header with an image in it."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if len(data) < 14 or data[:6] not in (b"GIF87a", b"GIF89a"):
+        return None
+    width, height = struct.unpack("<HH", data[6:10])
+    if not width or not height or b"\x2c" not in data[13:]:
+        return None
+    return (width, height)
+
+
 def _image_size(path: Path):
-    return _png_size(path) or _jpeg_size(path)
+    return _png_size(path) or _jpeg_size(path) or _gif_size(path)
 
 
 def _project_metadata(root: Path):
@@ -481,7 +528,9 @@ def check_social_preview(root: Path, report: Report):
                           "docs/social-preview.jpg",
                           "docs/social-preview.jpeg",
                           "social-preview.jpg",
-                          "social-preview.jpeg"])
+                          "social-preview.jpeg",
+                          "docs/social-preview.gif",
+                          "social-preview.gif"])
     if found is None:
         report.add("social-preview.exists", "warning",
                    "No social preview image in the repo "
@@ -494,9 +543,21 @@ def check_social_preview(root: Path, report: Report):
     size = _image_size(found)
     if size is None:
         report.add("social-preview.size", "warning",
-                   "Social preview image could not be read as PNG or JPEG",
-                   "Use a 1280x640 PNG or JPEG.")
-    elif size != (1280, 640):
+                   "Social preview image could not be read as PNG, "
+                   "JPEG or GIF",
+                   "Use a 1280x640 PNG, JPEG or GIF.")
+    try:
+        file_size = found.stat().st_size
+    except OSError:
+        file_size = 0
+    if file_size > 1024 * 1024:
+        # GitHub refuses a social preview over 1 MB at upload
+        # time, however perfect its dimensions.
+        report.add("social-preview.size", "warning",
+                   f"Social preview is {file_size / 1024 / 1024:.1f} MB; "
+                   "GitHub will not upload one over 1 MB",
+                   "Compress it under 1 MB.")
+    if size is not None and size != (1280, 640):
         report.add("social-preview.size", "warning",
                    f"Social preview is {size[0]}x{size[1]}, GitHub wants 1280x640",
                    "Resize to 1280x640 so it is not cropped.")

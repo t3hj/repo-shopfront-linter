@@ -50,7 +50,10 @@ def png_bytes(width, height):
         return struct.pack(">I", len(data)) + body + struct.pack(
             ">I", zlib.crc32(body) & 0xFFFFFFFF)
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IEND", b"")
+    raw = b"\x00" + b"\x00\x00\x00" * width
+    idat = zlib.compress(raw * height)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", idat) + chunk(b"IEND", b""))
 
 
 def make_repo(root, readme=GOOD_README, licence=MIT):
@@ -460,6 +463,34 @@ class CliTests(unittest.TestCase):
             self.assertIn("readme.exists", checks)
             self.assertIn("community.ci", checks)
             self.assertIn("community.contributing", checks)
+
+
+    def test_preview_must_be_an_uploadable_image(self):
+        # IHDR+IEND with no image data, and a 2 MB file with
+        # perfect dimensions, both passed as a good preview.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            preview = root / "docs" / "social-preview.png"
+
+            def chunk(kind, data):
+                return struct.pack(">I", len(data)) + kind + data \
+                    + struct.pack(
+                        ">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+            ihdr = struct.pack(">IIBBBBB", 1280, 640, 8, 6, 0, 0, 0)
+            preview.write_bytes(b"\x89PNG\r\n\x1a\n"
+                                + chunk(b"IHDR", ihdr)
+                                + chunk(b"IEND", b""))
+            checks = [f.check for f in lint(
+                root, metadata=GOOD_META, today=TODAY).findings]
+            self.assertIn("social-preview.size", checks)
+            preview.write_bytes(png_bytes(1280, 640)
+                                + b"\x00" * (2 * 1024 * 1024))
+            messages = [f.message for f in lint(
+                root, metadata=GOOD_META, today=TODAY).findings
+                if f.check == "social-preview.size"]
+            self.assertTrue(any("1 MB" in m for m in messages),
+                            messages)
 
 
 if __name__ == "__main__":

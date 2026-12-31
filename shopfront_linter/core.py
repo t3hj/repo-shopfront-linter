@@ -11,7 +11,7 @@ import json
 import re
 import struct
 import zlib
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
@@ -268,10 +268,24 @@ def _project_metadata(root: Path):
     meta = {}
     pyproject = _read(root / "pyproject.toml") \
         if _inside(root, root / "pyproject.toml") else ""
-    for key in ("description", "version"):
-        match = re.search(rf'^{key}\s*=\s*"([^"]+)"', pyproject, re.M)
+    # Section-aware: a version under [tool.other] or a
+    # description under [build-system] is not the project's,
+    # and reading it invented a version mismatch against the
+    # README. Single-quoted TOML strings count too.
+    section = ""
+    for line in pyproject.splitlines():
+        header = re.match(r"^\s*\[([^\]]+)\]\s*$", line)
+        if header:
+            section = header.group(1).strip()
+            continue
+        if section not in ("project", "tool.poetry"):
+            continue
+        match = re.match(
+            r"""^\s*(description|version|homepage)\s*=\s*"""
+            r"""(?:"([^"]+)"|'([^']+)')""", line)
         if match:
-            meta[key] = match.group(1)
+            meta.setdefault(match.group(1),
+                            match.group(2) or match.group(3))
     package = root / "package.json"
     if package.is_file() and _inside(root, package):
         try:
@@ -489,10 +503,29 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                    "Link the live demo or docs from the repo sidebar.")
     elif not re.fullmatch(r"https://[^\s/]+(?:/\S*)?", homepage):
         # "https://" alone, or a host with a space in it, passed
-        # the prefix test and linked nowhere.
+        # the prefix test and linked nowhere. Never quote a
+        # credential back into the report.
+        shown = re.sub(r"(://)[^/@\s]+@", r"\1[redacted]@", homepage)
         report.add("metadata.homepage", "warning",
-                   f"Homepage is not an https URL: {homepage}",
+                   f"Homepage is not an https URL: {shown}",
                    "Use the https address.")
+    else:
+        # A homepage with embedded credentials, or pointing at
+        # localhost / example.com, is a link no visitor can
+        # use — and the credential is published in the sidebar.
+        parts = urlsplit(homepage)
+        host = (parts.hostname or "").lower()
+        if parts.username or parts.password:
+            report.add("metadata.homepage", "warning",
+                       "Homepage URL carries embedded credentials",
+                       "Remove the user:password@ from the URL.")
+        elif host in ("localhost", "example.com", "example.org",
+                      "example.net") or host.startswith("127.") \
+                or host == "::1" or "." not in host:
+            report.add("metadata.homepage", "warning",
+                       f"Homepage points at {host}, which visitors "
+                       "cannot reach",
+                       "Link the public https address.")
 
     version = project.get("version")
     if version and readme_text:
@@ -509,6 +542,13 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
     report.ran("badges.repo", "badges.ci")
     badges = re.findall(r"!\[[^\]]*\]\((https?://[^)]+)\)", readme_text)
     repo = (metadata.get("repo") or "").strip().strip("/")
+    # owner/name arrives as a URL or an SSH remote as often as
+    # bare: every other form read as a badge pointing at the
+    # wrong repository.
+    repo = re.sub(r"^(?:https?://)?(?:www\.)?github\.com/", "", repo,
+                  flags=re.I)
+    repo = re.sub(r"^git@github\.com:", "", repo, flags=re.I)
+    repo = repo.removesuffix(".git").strip("/")
     for url in badges:
         match = re.search(r"github\.com/([\w.-]+/[\w.-]+)/actions", url)
         if match and repo and match.group(1).lower() != repo.lower():

@@ -79,7 +79,7 @@ def make_repo(root, readme=GOOD_README, licence=MIT):
 
 GOOD_META = {"description": "Tidy tables from plain lists for maintainers",
              "topics": ["cli", "python", "tables"],
-             "homepage": "https://example.org/widget",
+             "homepage": "https://widget.acme.dev",
              "repo": "acme/widget"}
 
 
@@ -491,6 +491,38 @@ class CliTests(unittest.TestCase):
                 if f.check == "social-preview.size"]
             self.assertTrue(any("1 MB" in m for m in messages),
                             messages)
+
+
+    def test_metadata_inputs_read_as_written(self):
+        # A [tool.other] version invented a mismatch, a repo
+        # given as a URL read as the wrong badge target, and a
+        # credential-bearing homepage passed in silence.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / "pyproject.toml").write_text(
+                '[tool.other]\nversion = "9.9.9"\n'
+                'description = "not the project"\n')
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertNotIn(
+                "stale.version-mismatch",
+                [f.check for f in report.findings])
+            for repo in ("https://github.com/acme/widget",
+                         "git@github.com:acme/widget.git",
+                         "acme/widget.git"):
+                report = lint(root, today=TODAY,
+                              metadata=dict(GOOD_META, repo=repo))
+                self.assertNotIn(
+                    "badges.repo", [f.check for f in report.findings],
+                    repo)
+            for homepage in ("https://user:secret@widget.acme.dev",
+                             "https://localhost:3000",
+                             "https://example.com"):
+                report = lint(root, today=TODAY, metadata=dict(
+                    GOOD_META, homepage=homepage))
+                messages = [f.message for f in report.findings
+                            if f.check == "metadata.homepage"]
+                self.assertTrue(messages, homepage)
+                self.assertNotIn("secret", " ".join(messages))
 
 
 if __name__ == "__main__":

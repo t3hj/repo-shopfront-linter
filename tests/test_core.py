@@ -156,6 +156,17 @@ class LintTests(unittest.TestCase):
             report = lint(root, metadata=GOOD_META, today=TODAY)
             self.assertIn("social-preview.size", self.checks(report))
 
+    def test_fake_png_header_is_not_a_social_preview(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            # Signature, junk where the IHDR chunk belongs, and
+            # 1280x640 at the dimension offsets.
+            (root / "docs" / "social-preview.png").write_bytes(
+                b"\x89PNG\r\n\x1a\n" + b"JUNKJUNK"
+                + struct.pack(">II", 1280, 640) + b"\x00" * 9)
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertIn("social-preview.size", self.checks(report))
+
     def test_local_link_with_encoded_space(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp, readme=GOOD_README +

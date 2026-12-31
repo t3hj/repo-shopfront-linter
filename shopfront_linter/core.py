@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import struct
+import zlib
 from urllib.parse import unquote
 from dataclasses import asdict, dataclass, field
 from datetime import date
@@ -113,14 +114,26 @@ def _first(root: Path, names):
 
 
 def _png_size(path: Path):
-    """(width, height) from a PNG header, or None. No image library needed."""
+    """(width, height) from a PNG header, or None. No image library needed.
+
+    The first chunk must actually be a 13-byte IHDR with a
+    matching CRC: the signature plus eight junk bytes and two
+    numbers at the dimension offsets read as a 1280x640 preview
+    that no browser would render."""
     try:
-        head = path.read_bytes()[:24]
+        head = path.read_bytes()[:33]
     except OSError:
         return None
-    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
+    if len(head) < 33 or head[:8] != b"\x89PNG\r\n\x1a\n":
         return None
-    return struct.unpack(">II", head[16:24])
+    if struct.unpack(">I", head[8:12])[0] != 13 \
+            or head[12:16] != b"IHDR":
+        return None
+    if zlib.crc32(head[12:29]) & 0xFFFFFFFF \
+            != struct.unpack(">I", head[29:33])[0]:
+        return None
+    width, height = struct.unpack(">II", head[16:24])
+    return (width, height) if width and height else None
 
 
 def _jpeg_size(path: Path):
@@ -136,10 +149,17 @@ def _jpeg_size(path: Path):
         if data[i] != 0xFF:
             return None
         marker = data[i + 1]
-        if marker in (0xC0, 0xC1, 0xC2):
-            height, width = struct.unpack(">HH", data[i + 5:i + 9])
-            return (width, height)
         length = struct.unpack(">H", data[i + 2:i + 4])[0]
+        # A segment length under 2, or one running past the end
+        # of the file, is not a JPEG header to trust dimensions
+        # from — a truncated SOF still carried plausible numbers.
+        if length < 2 or i + 2 + length > len(data):
+            return None
+        if marker in (0xC0, 0xC1, 0xC2):
+            if length < 8:
+                return None
+            height, width = struct.unpack(">HH", data[i + 5:i + 9])
+            return (width, height) if width and height else None
         i += 2 + length
     return None
 

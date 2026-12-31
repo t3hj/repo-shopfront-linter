@@ -145,6 +145,28 @@ class LintTests(unittest.TestCase):
                           disabled=["licence.exists"])
             self.assertNotIn("licence.exists", self.checks(report))
 
+    def test_too_many_and_duplicate_topics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = dict(GOOD_META, topics=[f"topic-{i}" for i in range(9)])
+            report = lint(make_repo(tmp), metadata=meta, today=TODAY)
+            self.assertIn("metadata.topics", self.checks(report))
+            meta = dict(GOOD_META, topics=["cli", "cli", "python"])
+            report = lint(make_repo(tmp), metadata=meta, today=TODAY)
+            self.assertTrue(any("Duplicate" in f.message
+                                for f in report.findings))
+
+    def test_markdown_report_escapes_pipes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = dict(GOOD_META, homepage="https://example.org/a|b")
+            report = lint(make_repo(tmp, licence=None), metadata=meta,
+                          today=TODAY)
+            # No finding carries the pipe; force one through the table.
+            report.add("metadata.homepage", "warning",
+                       "Homepage has a | pipe\nand a newline", "fix | it")
+            text = format_markdown(report)
+            self.assertIn("\\|", text)
+            self.assertNotIn("pipe\nand", text)
+
     def test_markdown_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             report = lint(make_repo(tmp, licence=None), today=TODAY)

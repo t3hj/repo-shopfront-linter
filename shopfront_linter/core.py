@@ -271,6 +271,15 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
             report.add("metadata.topics", "info",
                        f"Only {len(topics)} topic(s) — 3-8 is a good range",
                        "Add topics for language, domain and audience.")
+        if len(topics) > 8:
+            report.add("metadata.topics", "info",
+                       f"{len(topics)} topics — past 8 they stop helping "
+                       "anyone find the repo",
+                       "Keep the 3-8 topics a searcher would actually use.")
+        if len(set(topics)) != len(topics):
+            report.add("metadata.topics", "warning",
+                       "Duplicate topics supplied",
+                       "List each topic once.")
         bad = [t for t in topics if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", t)]
         if bad:
             report.add("metadata.topics", "warning",
@@ -393,6 +402,11 @@ def format_text(report: Report) -> str:
     return "\n".join(lines)
 
 
+def _cell(text: str) -> str:
+    """Escape text for a Markdown table cell."""
+    return " ".join(str(text).split()).replace("|", "\\|")
+
+
 def format_markdown(report: Report) -> str:
     lines = [f"## Repo shopfront: {report.score}/100", "",
              f"{len(report.errors)} error(s), {len(report.warnings)} warning(s) "
@@ -400,7 +414,8 @@ def format_markdown(report: Report) -> str:
     if report.findings:
         lines += ["| Severity | Check | Finding | Fix |", "|---|---|---|---|"]
         for f in report.findings:
-            lines.append(f"| {f.severity} | `{f.check}` | {f.message} | {f.fix} |")
+            lines.append(f"| {f.severity} | `{f.check}` | "
+                         f"{_cell(f.message)} | {_cell(f.fix)} |")
     else:
         lines.append("No findings. Shopfront looks tidy.")
     return "\n".join(lines)

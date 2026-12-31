@@ -502,15 +502,28 @@ def lint(root, metadata=None, today=None, disabled=()):
     return report
 
 
+def _plain(text) -> str:
+    # Finding text quotes the repo back (homepage, topics, link
+    # targets): an ANSI escape in one recoloured the terminal
+    # report and a newline forged extra finding lines.
+    cleaned = "".join(
+        char for char in str(text)
+        if ord(char) >= 0x20 and ord(char) != 0x7F
+        and not 0x202A <= ord(char) <= 0x202E
+        and not 0x2066 <= ord(char) <= 0x2069)
+    return " ".join(cleaned.split())
+
+
 def format_text(report: Report) -> str:
     lines = [f"Shopfront score: {report.score}/100 "
              f"({len(report.errors)} error(s), {len(report.warnings)} warning(s), "
              f"{report.checks_run} checks)"]
     icons = {"error": "ERROR", "warning": "WARN ", "info": "INFO "}
     for finding in report.findings:
-        lines.append(f"{icons[finding.severity]} [{finding.check}] {finding.message}")
+        lines.append(f"{icons[finding.severity]} [{finding.check}] "
+                     f"{_plain(finding.message)}")
         if finding.fix:
-            lines.append(f"      fix: {finding.fix}")
+            lines.append(f"      fix: {_plain(finding.fix)}")
     if not report.findings:
         lines.append("No findings. Shopfront looks tidy.")
     if report.disabled:
@@ -520,8 +533,15 @@ def format_text(report: Report) -> str:
 
 
 def _cell(text: str) -> str:
-    """Escape text for a Markdown table cell."""
-    return " ".join(str(text).split()).replace("|", "\\|")
+    """Escape text for a Markdown table cell.
+
+    The pipe was escaped but nothing else: a homepage or link
+    target holding <img ...> or [click](...) rendered as live
+    HTML/a live link in the step summary a reviewer reads."""
+    flat = _plain(text).replace("`", "'")
+    for char in "\\|[]":
+        flat = flat.replace(char, "\\" + char)
+    return flat.replace("<", "&lt;").replace(">", "&gt;")
 
 
 def format_markdown(report: Report) -> str:

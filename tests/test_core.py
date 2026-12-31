@@ -356,6 +356,19 @@ class CliTests(unittest.TestCase):
                           [f.check for f in report.findings])
 
 
+    def test_report_text_cannot_inject_html_or_terminal_codes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = lint(make_repo(tmp), today=TODAY, metadata={
+                "homepage": 'https://x.example/"><img src=x '
+                            'onerror=alert(1)>'})
+            markdown = format_markdown(report)
+            self.assertNotIn("<img", markdown)
+            report.add("metadata.topics", "warning",
+                       "bad\x1b[31m\nERROR forged", "fix")
+            text = format_text(report)
+            self.assertNotIn("\x1b", text)
+            self.assertNotIn("\nERROR forged", text)
+
     def test_topics_github_would_reject_are_flagged(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp)

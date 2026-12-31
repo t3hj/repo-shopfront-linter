@@ -435,5 +435,32 @@ class CliTests(unittest.TestCase):
             self.assertEqual(main([tmp]), 2)
 
 
+    def test_lowercase_files_count_and_escaping_symlinks_do_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "readme.md").write_text(
+                "# Hi\n\n" + "word " * 100
+                + "\ninstall\n```x```\nMIT licence\n")
+            (root / "license").write_text("MIT License\n")
+            checks = [f.check for f in lint(
+                root, metadata=GOOD_META, today=TODAY).findings]
+            self.assertNotIn("readme.exists", checks)
+            self.assertNotIn("licence.exists", checks)
+        with tempfile.TemporaryDirectory() as tmp, \
+                tempfile.TemporaryDirectory() as outside:
+            root = Path(tmp)
+            (Path(outside) / "README.md").write_text("# Outside\n")
+            (root / "README.md").symlink_to(Path(outside) / "README.md")
+            (root / ".github" / "workflows").mkdir(parents=True)
+            (root / ".github" / "workflows" / "ci.yml").write_text(
+                "name: CI\non: push\njobs: {}\n")
+            (root / "CONTRIBUTING.md").write_text("")
+            checks = [f.check for f in lint(
+                root, metadata=GOOD_META, today=TODAY).findings]
+            self.assertIn("readme.exists", checks)
+            self.assertIn("community.ci", checks)
+            self.assertIn("community.contributing", checks)
+
+
 if __name__ == "__main__":
     unittest.main()

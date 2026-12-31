@@ -113,11 +113,38 @@ def _read(path: Path) -> str:
         return ""
 
 
+def _inside(root: Path, path: Path) -> bool:
+    """True when path resolves inside the checkout. A README
+    symlinked to a file outside the repo renders on this
+    machine and is a broken link for every GitHub visitor;
+    it counted as present."""
+    try:
+        resolved = path.resolve()
+        root_resolved = root.resolve()
+    except OSError:
+        return False
+    return resolved == root_resolved or root_resolved in resolved.parents
+
+
 def _first(root: Path, names):
     for name in names:
         candidate = root / name
-        if candidate.is_file():
+        if candidate.is_file() and _inside(root, candidate):
             return candidate
+    # GitHub renders readme.md and contributing.md: the exact
+    # capitalised names only were found on a case-sensitive
+    # filesystem, so Linux CI called those repos README-less.
+    wanted = {name.lower(): name for name in names}
+    for directory in (root, root / ".github", root / "docs"):
+        try:
+            entries = list(directory.iterdir())
+        except OSError:
+            continue
+        for entry in sorted(entries, key=lambda e: e.name.lower()):
+            relative = entry.relative_to(root).as_posix()
+            if relative.lower() in wanted and entry.is_file() \
+                    and _inside(root, entry):
+                return entry
     return None
 
 
@@ -192,13 +219,14 @@ def _image_size(path: Path):
 def _project_metadata(root: Path):
     """Description/version/homepage from pyproject.toml or package.json."""
     meta = {}
-    pyproject = _read(root / "pyproject.toml")
+    pyproject = _read(root / "pyproject.toml") \
+        if _inside(root, root / "pyproject.toml") else ""
     for key in ("description", "version"):
         match = re.search(rf'^{key}\s*=\s*"([^"]+)"', pyproject, re.M)
         if match:
             meta[key] = match.group(1)
     package = root / "package.json"
-    if package.is_file():
+    if package.is_file() and _inside(root, package):
         try:
             data = json.loads(_read(package))
         except json.JSONDecodeError:
@@ -329,7 +357,8 @@ def check_licence(root: Path, report: Report, today: date):
     # called those repos unlicensed.
     licence = next(
         (candidate for candidate in sorted(root.iterdir())
-         if candidate.is_file() and re.match(
+         if candidate.is_file() and _inside(root, candidate)
+         and re.match(
              r"(?i)(licen[cs]e|copying|unlicense)([._-].*)?$",
              candidate.name)),
         None) if root.is_dir() else None
@@ -446,11 +475,13 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
 
 def check_social_preview(root: Path, report: Report):
     report.ran("social-preview.exists")
-    candidates = [root / "docs" / "social-preview.png",
-                  root / ".github" / "social-preview.png",
-                  root / "social-preview.png",
-                  root / "docs" / "social-preview.jpg"]
-    found = next((c for c in candidates if c.is_file()), None)
+    found = _first(root, ["docs/social-preview.png",
+                          ".github/social-preview.png",
+                          "social-preview.png",
+                          "docs/social-preview.jpg",
+                          "docs/social-preview.jpeg",
+                          "social-preview.jpg",
+                          "social-preview.jpeg"])
     if found is None:
         report.add("social-preview.exists", "warning",
                    "No social preview image in the repo "
@@ -478,8 +509,10 @@ def check_social_preview(root: Path, report: Report):
 def check_community_files(root: Path, report: Report):
     report.ran("community.contributing",
                "community.issue-templates", "community.ci")
-    if not _first(root, ["CONTRIBUTING.md", ".github/CONTRIBUTING.md",
-                         "docs/CONTRIBUTING.md"]):
+    contributing = _first(
+        root, ["CONTRIBUTING.md", ".github/CONTRIBUTING.md",
+               "docs/CONTRIBUTING.md"])
+    if not contributing or not _read(contributing).strip():
         report.add("community.contributing", "info", "No CONTRIBUTING guide",
                    "Tell contributors how to run tests and open a pull request.")
     # config.yml only configures the template chooser, and an
@@ -487,10 +520,10 @@ def check_community_files(root: Path, report: Report):
     # "issue templates present".
     template_dir = root / ".github" / "ISSUE_TEMPLATE"
     templates = [path for path in template_dir.glob("*")
-                 if path.is_file()
+                 if path.is_file() and _inside(root, path)
                  and path.suffix.lower() in (".md", ".yml", ".yaml")
                  and path.name.lower() not in ("config.yml", "config.yaml")
-                 and path.stat().st_size > 0] \
+                 and _read(path).strip()] \
         if template_dir.is_dir() else []
     if not templates:
         report.add("community.issue-templates", "info", "No issue templates",
@@ -498,10 +531,20 @@ def check_community_files(root: Path, report: Report):
     # An empty file, or one holding only a name, runs nothing:
     # it passed as CI present. A workflow needs jobs.
     workflow_dir = root / ".github" / "workflows"
+    def _has_jobs(path):
+        # "jobs: {}" runs nothing, and a bare "jobs:" with no
+        # job under it is the same empty promise.
+        match = re.search(r"(?m)^jobs\s*:\s*(\{\})?\s*(?:#.*)?$",
+                          _read(path))
+        if not match or match.group(1):
+            return False
+        rest = _read(path)[match.end():]
+        return bool(re.search(r"(?m)^[ \t]+\S", rest))
+
     workflows = [path for path in workflow_dir.glob("*")
-                 if path.is_file()
+                 if path.is_file() and _inside(root, path)
                  and path.suffix.lower() in (".yml", ".yaml")
-                 and re.search(r"(?m)^jobs\s*:", _read(path))] \
+                 and _has_jobs(path)] \
         if workflow_dir.is_dir() else []
     if not workflows:
         report.add("community.ci", "warning", "No GitHub Actions workflow",

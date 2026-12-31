@@ -808,11 +808,16 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
     # badge: it flagged a wrong-repository error on a README
     # showing an example, and satisfied the CI check alone.
     readme_text = re.sub(r"`[^`]*`", "", _prose(readme_text))
-    badges = re.findall(r"!\[[^\]]*\]\((https?://[^)]+)\)", readme_text)
+    badges = re.findall(r"!\[[^\]]*\]\((https?://[^)\s]+)",
+                        readme_text, re.I)
     # An HTML <img> badge is the same badge; only the
     # Markdown form was read.
     badges += re.findall(
         r"""<img\b[^>]*\bsrc=["'](https?://[^"']+)["']""",
+        readme_text, re.I)
+    # An unquoted src is the same badge to a browser.
+    badges += re.findall(
+        r"<img\b[^>]*\bsrc=(https?://[^\s>]+)",
         readme_text, re.I)
     # Reference-style badges render the same image:
     # ![CI][ci] with the URL in a definition below was
@@ -821,7 +826,7 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
         label.strip().lower(): url
         for label, url in re.findall(
             r"(?m)^\s{0,3}\[([^\]]+)\]:\s*<?(https?://[^\s>]+)>?",
-            readme_text)}
+            readme_text, re.I)}
     for alt, label in re.findall(
             r"!\[([^\]]*)\]\[([^\]]*)\]", readme_text):
         url = definitions.get((label or alt).strip().lower())
@@ -835,44 +840,61 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                   flags=re.I)
     repo = re.sub(r"^git@github\.com:", "", repo, flags=re.I)
     repo = repo.removesuffix(".git").strip("/")
+    ci_hosts = {"github.com", "img.shields.io", "codecov.io",
+                "circleci.com", "dl.circleci.com",
+                "travis-ci.com", "travis-ci.org",
+                "app.travis-ci.com", "coveralls.io"}
+    has_ci = False
     for url in badges:
-        # The shields.io and codecov forms carry owner/repo
-        # too; a wrong-repository badge in either form passed
-        # because only github.com/.../actions was read.
-        match = (
-            re.search(r"github\.com/([\w.-]+/[\w.-]+)/actions", url)
-            or re.search(
-                r"img\.shields\.io/github/(?:actions/workflow/"
-                r"status|workflow/status)/([\w.-]+/[\w.-]+)/", url)
-            # A shields metric badge names its repository
-            # too: stars/release/license for another repo
-            # passed because only the workflow form was read.
-            or re.search(
-                r"img\.shields\.io/github/(?:stars|forks|"
-                r"watchers|issues|pulls|license|downloads|"
-                r"last-commit|repo-size|release)/"
-                r"([\w.-]+/[\w.-]+)(?:[/?#]|$)", url)
-            or re.search(
-                r"img\.shields\.io/github/(?:v/release|"
-                r"languages/top)/([\w.-]+/[\w.-]+)"
-                r"(?:[/?#]|$)", url)
-            or re.search(r"codecov\.io/gh/([\w.-]+/[\w.-]+)/", url)
-            # CircleCI, Travis and Coveralls badges carry
-            # owner/repo in their own shapes; a wrong-repo
-            # badge in any of them passed clean, and counted
-            # as this repo's build status besides.
-            or re.search(
-                r"circleci\.com/(?:gh|pipelines/github)/"
-                r"([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)", url)
-            or re.search(
-                r"dl\.circleci\.com/status-badge/img/gh/"
-                r"([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)", url)
-            or re.search(
-                r"travis-ci\.(?:com|org)/([\w.-]+/[\w.-]+?)"
-                r"(?:\.svg|[/?#]|$)", url)
-            or re.search(
-                r"coveralls\.io/(?:repos/)?github/"
-                r"([\w.-]+/[\w.-]+)/", url))
+        # The host must be the badge service itself:
+        # github.com.evil.com/.../actions and
+        # evilgithub.com/... passed as this repo's CI badge
+        # (and satisfied the build-status check) because the
+        # patterns matched a substring anywhere in the URL.
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        path = unquote(parts.path)
+        if host in ci_hosts and (
+                host not in ("github.com", "img.shields.io")
+                or any(marker in path.lower() for marker in
+                       ("actions", "workflow/status"))):
+            has_ci = True
+        match = None
+        if host == "github.com":
+            match = re.match(
+                r"/([\w.-]+/[\w.-]+)/actions", path)
+        elif host == "img.shields.io":
+            match = (
+                re.match(
+                    r"/github/(?:actions/workflow/status|"
+                    r"workflow/status)/([\w.-]+/[\w.-]+)/", path)
+                # A shields metric badge names its repository
+                # too; a trailing .svg is the image format,
+                # not part of the repo name (own-repo
+                # stars/me/proj.svg flagged as wrong repo).
+                or re.match(
+                    r"/github/(?:stars|forks|watchers|issues|"
+                    r"pulls|license|downloads|last-commit|"
+                    r"repo-size|release|v/release|"
+                    r"languages/top)/([\w.-]+/[\w.-]+?)"
+                    r"(?:\.svg)?(?:[/?#]|$)", path))
+        elif host == "codecov.io":
+            match = re.match(r"/gh/([\w.-]+/[\w.-]+)/", path)
+        elif host == "circleci.com":
+            match = re.match(
+                r"/(?:gh|pipelines/github)/"
+                r"([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)", path)
+        elif host == "dl.circleci.com":
+            match = re.match(
+                r"/status-badge/img/gh/"
+                r"([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)", path)
+        elif host in ("travis-ci.com", "travis-ci.org",
+                      "app.travis-ci.com"):
+            match = re.match(
+                r"/([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)", path)
+        elif host == "coveralls.io":
+            match = re.match(
+                r"/(?:repos/)?github/([\w.-]+/[\w.-]+)/", path)
         if match and repo and match.group(1).lower() != repo.lower():
             report.add("badges.repo", "error",
                        f"CI badge points at {match.group(1)}, not {repo}",
@@ -880,10 +902,7 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
     # A licence badge contains the word "badge" — it satisfied
     # the build-status check on its own. Only a badge that
     # actually reports a build or coverage run counts.
-    ci_markers = ("actions", "workflow/status", "codecov",
-                  "coveralls", "circleci", "travis")
-    if badges and not any(marker in url.lower()
-                          for url in badges for marker in ci_markers):
+    if badges and not has_ci:
         report.add("badges.ci", "info", "Badges present but none shows build status",
                    "Add the CI workflow badge so health is visible at a glance.")
 

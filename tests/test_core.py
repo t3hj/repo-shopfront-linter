@@ -803,5 +803,41 @@ class Round30ShopfrontTests(unittest.TestCase):
             self.assertIn(check, checks)
 
 
+class TestBadgeHostsRound33(unittest.TestCase):
+    def test_spoof_hosts_do_not_count_as_ci(self):
+        from shopfront_linter.core import Report, check_badges
+        for badge in (
+                "![CI](https://github.com.evil.com/other/proj/"
+                "actions/badge.svg)",
+                "![CI](https://evilgithub.com/other/proj/"
+                "actions/badge.svg)",
+                "![CI](https://codecov.io.evil.com/gh/other/"
+                "proj/badge.svg)"):
+            report = Report("x")
+            check_badges(badge, report, {"repo": "me/proj"})
+            self.assertIn("badges.ci",
+                          [f.check for f in report.findings], badge)
+
+    def test_badge_spellings_and_shields_svg(self):
+        from shopfront_linter.core import Report, check_badges
+        for badge in (
+                "![CI](HTTPS://GITHUB.COM/other/proj/actions/"
+                "badge.svg)",
+                "<img src=https://github.com/other/proj/"
+                "actions/badge.svg>",
+                "![CI](https://img.shields.io/github/stars/"
+                "other/proj.svg)"):
+            report = Report("x")
+            check_badges(badge, report, {"repo": "me/proj"})
+            self.assertIn("badges.repo",
+                          [f.check for f in report.findings], badge)
+        report = Report("x")
+        check_badges(
+            "![CI](https://img.shields.io/github/stars/"
+            "me/proj.svg)", report, {"repo": "me/proj"})
+        self.assertNotIn("badges.repo",
+                         [f.check for f in report.findings])
+
+
 if __name__ == "__main__":
     unittest.main()

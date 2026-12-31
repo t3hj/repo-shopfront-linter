@@ -630,5 +630,39 @@ class CliTests(unittest.TestCase):
             self.assertIn("readme.image-alt", checks)
 
 
+class Round30ShopfrontTests(unittest.TestCase):
+    def _lint(self, files, metadata=None):
+        import tempfile
+        from datetime import date
+        from pathlib import Path
+
+        from shopfront_linter.core import lint
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for name, text in files.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        return lint(root, metadata=metadata or {},
+                    today=date(2026, 12, 31))
+
+    def test_homepage_host_spellings_and_query_credentials(self):
+        readme = "# T\n\ninstall licence\n" + "word " * 90
+        for homepage in (
+                "https://localhost./x", "https://example.com./x",
+                "https://0x7f.0.0.1/x",
+                "https://docs.python.org/?api_key=secret123"):
+            report = self._lint(
+                {"README.md": readme},
+                {"homepage": homepage,
+                 "description": "x" * 30,
+                 "topics": ["a", "b", "c"]})
+            self.assertTrue(any(
+                f.check == "metadata.homepage"
+                for f in report.findings), homepage)
+
+
 if __name__ == "__main__":
     unittest.main()

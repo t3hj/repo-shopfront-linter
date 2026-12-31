@@ -114,7 +114,19 @@ def _is_private_ip(host: str) -> bool:
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
-        return False
+        # inet_aton spellings are the same address to a
+        # browser: 0x7f.0.0.1 and 2130706433 are loopback,
+        # and both passed as public hostnames.
+        if not re.fullmatch(r"[0-9a-fx.]+", host) \
+                or not any(char.isdigit() for char in host):
+            return False
+        import socket
+
+        try:
+            address = ipaddress.ip_address(
+                socket.inet_ntoa(socket.inet_aton(host)))
+        except (OSError, ValueError):
+            return False
     return (address.is_private or address.is_loopback
             or address.is_link_local or address.is_reserved
             or address.is_unspecified)
@@ -637,11 +649,19 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
         # localhost / example.com, is a link no visitor can
         # use — and the credential is published in the sidebar.
         parts = urlsplit(homepage)
-        host = (parts.hostname or "").lower()
-        if parts.username or parts.password:
+        # A trailing dot is the same host to DNS:
+        # localhost. and example.com. passed as public.
+        host = (parts.hostname or "").lower().rstrip(".")
+        if parts.username or parts.password or re.search(
+                r"(?i)(?:^|[?&#;])(?:api[_-]?key|access[_-]?token|"
+                r"refresh[_-]?token|client[_-]?secret|auth|token|"
+                r"secret|password|signature)=",
+                "?" + parts.query + "#" + parts.fragment):
+            # A credential in the query is published in the
+            # sidebar exactly like user:password@.
             report.add("metadata.homepage", "warning",
                        "Homepage URL carries embedded credentials",
-                       "Remove the user:password@ from the URL.")
+                       "Remove the credential from the URL.")
         elif host in ("localhost", "example.com", "example.org",
                       "example.net") or host.startswith("127.") \
                 or host.endswith((".example.com", ".example.org",

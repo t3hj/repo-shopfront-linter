@@ -2,8 +2,8 @@ name: Check Repo Shopfront
 description: Lint README, description, topics, licence, social preview and stale claims
 author: Tehj Patel
 branding:
-  icon: check-circle
-  color: green
+  icon: eye
+  color: blue
 inputs:
   path:
     description: Repository root to check

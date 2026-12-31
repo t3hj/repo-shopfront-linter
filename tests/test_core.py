@@ -279,6 +279,11 @@ class CliTests(unittest.TestCase):
             make_repo(tmp)
             self.assertEqual(main([tmp, "--min-score", "101"]), 2)
 
+    def test_version_flag(self):
+        with self.assertRaises(SystemExit) as caught:
+            main(["--version"])
+        self.assertEqual(caught.exception.code, 0)
+
     def test_cli_config_disables_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp, licence=None)

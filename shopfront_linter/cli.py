@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import __version__
 from .core import format_markdown, format_text, lint
 
 
@@ -35,6 +36,8 @@ def build_parser():
                         help="Lowest severity that fails the run (default: error)")
     parser.add_argument("--min-score", type=int, default=0,
                         help="Fail if the score is below this (default: 0)")
+    parser.add_argument("--version", action="version",
+                        version=f"shopfront-linter {__version__}")
     return parser
 
 

@@ -324,6 +324,14 @@ class CliTests(unittest.TestCase):
                              [f.check for f in report.findings])
 
 
+    def test_licence_copyright_year_list_is_current_at_its_last_year(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp, licence=MIT.replace(
+                "Copyright (c) 2026", "Copyright (c) 2020, 2024, 2026"))
+            report = lint(root, today=TODAY)
+            self.assertNotIn("licence.year",
+                             [f.check for f in report.findings])
+
     def test_readme_link_escaping_the_repo_is_broken(self):
         with tempfile.TemporaryDirectory() as tmp:
             outside = Path(tmp) / "outside.md"

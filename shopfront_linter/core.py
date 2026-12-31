@@ -306,12 +306,13 @@ def check_licence(root: Path, report: Report, today: date):
                    "Licence file does not match a recognised licence text",
                    "Use the standard text for MIT/Apache/GPL etc. so GitHub detects it.")
     # A range (Copyright 2020-2026) is current at its end year;
-    # taking the first year found called it six years stale.
+    # taking the first year found called it six years stale. A
+    # list (Copyright 2020, 2024, 2026) is the same shape: every
+    # year on the copyright line counts, not just the first.
     years = []
-    for start, end in re.findall(
-            r"copyright[^0-9]*(20\d{2})(?:\s*[-\u2013]\s*(20\d{2}))?",
-            text, re.I):
-        years.append(int(end or start))
+    for line in text.splitlines():
+        if "copyright" in line.lower():
+            years.extend(int(y) for y in re.findall(r"\b(20\d{2})\b", line))
     if years and max(years) < today.year - 1:
         report.add("licence.year", "info",
                    f"Copyright year is {max(years)}; current year is {today.year}",

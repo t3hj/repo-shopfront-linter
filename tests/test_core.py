@@ -753,6 +753,23 @@ class Round30ShopfrontTests(unittest.TestCase):
         self.assertIn("badges.repo", checks)
         self.assertNotIn("readme.local-links", checks)
 
+    def test_wrong_repo_badges_in_other_shapes(self):
+        for url in (
+                "https://circleci.com/gh/other/repo.svg?style=svg",
+                "https://app.travis-ci.com/other/repo.svg",
+                "https://coveralls.io/repos/github/other/repo/badge.svg",
+                "https://img.shields.io/github/stars/other/repo",
+                "https://img.shields.io/github/v/release/other/repo"):
+            report = self._lint(
+                {"README.md": "# Tool\n\ninstall licence\n"
+                 + "word " * 90 + f"\n![CI]({url})\n\n```\nx\n```\n"},
+                {"repo": "me/mine", "description": "x" * 30,
+                 "topics": ["a", "b", "c"],
+                 "homepage": "https://docs.python.org/x"})
+            self.assertIn(
+                "badges.repo",
+                [f.check for f in report.findings], url)
+
 
 if __name__ == "__main__":
     unittest.main()

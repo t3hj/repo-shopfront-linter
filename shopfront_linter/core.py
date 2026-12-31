@@ -778,7 +778,35 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
             or re.search(
                 r"img\.shields\.io/github/(?:actions/workflow/"
                 r"status|workflow/status)/([\w.-]+/[\w.-]+)/", url)
-            or re.search(r"codecov\.io/gh/([\w.-]+/[\w.-]+)/", url))
+            # A shields metric badge names its repository
+            # too: stars/release/license for another repo
+            # passed because only the workflow form was read.
+            or re.search(
+                r"img\.shields\.io/github/(?:stars|forks|"
+                r"watchers|issues|pulls|license|downloads|"
+                r"last-commit|repo-size|release)/"
+                r"([\w.-]+/[\w.-]+)(?:[/?#]|$)", url)
+            or re.search(
+                r"img\.shields\.io/github/(?:v/release|"
+                r"languages/top)/([\w.-]+/[\w.-]+)"
+                r"(?:[/?#]|$)", url)
+            or re.search(r"codecov\.io/gh/([\w.-]+/[\w.-]+)/", url)
+            # CircleCI, Travis and Coveralls badges carry
+            # owner/repo in their own shapes; a wrong-repo
+            # badge in any of them passed clean, and counted
+            # as this repo's build status besides.
+            or re.search(
+                r"circleci\.com/(?:gh|pipelines/github)/"
+                r"([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)", url)
+            or re.search(
+                r"dl\.circleci\.com/status-badge/img/gh/"
+                r"([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)", url)
+            or re.search(
+                r"travis-ci\.(?:com|org)/([\w.-]+/[\w.-]+?)"
+                r"(?:\.svg|[/?#]|$)", url)
+            or re.search(
+                r"coveralls\.io/(?:repos/)?github/"
+                r"([\w.-]+/[\w.-]+)/", url))
         if match and repo and match.group(1).lower() != repo.lower():
             report.add("badges.repo", "error",
                        f"CI badge points at {match.group(1)}, not {repo}",

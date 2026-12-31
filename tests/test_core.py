@@ -113,6 +113,18 @@ class LintTests(unittest.TestCase):
                           metadata=GOOD_META, today=TODAY)
             self.assertNotIn("readme.placeholder", self.checks(report))
 
+    def test_example_links_in_code_are_not_broken_links(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            readme = GOOD_README + (
+                "\nLink like this:\n\n```markdown\n"
+                "[guide](docs/example-only.md)\n"
+                "![](docs/example.png)\n```\n"
+                "or inline `[x](docs/also-example.md)`.\n")
+            report = lint(make_repo(tmp, readme=readme),
+                          metadata=GOOD_META, today=TODAY)
+            self.assertNotIn("readme.local-links", self.checks(report))
+            self.assertNotIn("readme.image-alt", self.checks(report))
+
     def test_badge_pointing_at_other_repo(self):
         with tempfile.TemporaryDirectory() as tmp:
             meta = dict(GOOD_META, repo="someone/else")

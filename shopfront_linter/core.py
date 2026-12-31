@@ -205,13 +205,17 @@ def check_readme(root: Path, report: Report, today: date):
             report.add("readme.placeholder", "warning", label,
                        "Finish it or remove the claim.")
     # Images without alt text read as nothing to screen readers and
-    # as a broken icon when the image fails to load.
-    for alt, _src in re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", text):
+    # as a broken icon when the image fails to load. Quoted in
+    # code, an image or link is an example being documented, not
+    # one a visitor can click: the placeholder check already
+    # reads prose only, and the link check flagging a fenced
+    # example as a broken link was an error on a tidy README.
+    for alt, _src in re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", prose):
         if not alt.strip():
             report.add("readme.image-alt", "info", "Image with empty alt text",
                        "Describe the image in the ![...] text.")
             break
-    _check_local_links(root, readme, text, report)
+    _check_local_links(root, readme, prose, report)
     _check_stale_claims(text, report, today)
     return text
 

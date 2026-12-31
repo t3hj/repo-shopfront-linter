@@ -189,7 +189,14 @@ def _project_metadata(root: Path):
 
 
 def check_readme(root: Path, report: Report, today: date):
-    readme = _first(root, ["README.md", "README.rst", "README.txt", "README"])
+    # GitHub renders a README from the root, .github/ or docs/;
+    # looking only at the root called a repo with a perfectly
+    # visible .github/README.md README-less.
+    readme = _first(root, ["README.md", "README.rst", "README.txt", "README",
+                           ".github/README.md", ".github/README.rst",
+                           ".github/README.txt", ".github/README",
+                           "docs/README.md", "docs/README.rst",
+                           "docs/README.txt", "docs/README"])
     report.checks_run += 1
     if readme is None:
         report.add("readme.exists", "error", "No README found",
@@ -294,8 +301,15 @@ def _check_stale_claims(text: str, report: Report, today: date):
 
 def check_licence(root: Path, report: Report, today: date):
     report.checks_run += 1
-    licence = _first(root, ["LICENSE", "LICENSE.md", "LICENSE.txt",
-                            "LICENCE", "LICENCE.md", "COPYING"])
+    # LICENSE-MIT, COPYING.LESSER, UNLICENSE and friends are
+    # licence files GitHub recognises; an exact-name list
+    # called those repos unlicensed.
+    licence = next(
+        (candidate for candidate in sorted(root.iterdir())
+         if candidate.is_file() and re.match(
+             r"(?i)(licen[cs]e|copying|unlicense)([._-].*)?$",
+             candidate.name)),
+        None) if root.is_dir() else None
     if licence is None:
         report.add("licence.exists", "error", "No licence file",
                    "Add a LICENSE file — without one, nobody may reuse the code.")
@@ -442,13 +456,27 @@ def check_community_files(root: Path, report: Report):
                          "docs/CONTRIBUTING.md"]):
         report.add("community.contributing", "info", "No CONTRIBUTING guide",
                    "Tell contributors how to run tests and open a pull request.")
-    templates = list((root / ".github" / "ISSUE_TEMPLATE").glob("*")) \
-        if (root / ".github" / "ISSUE_TEMPLATE").is_dir() else []
+    # config.yml only configures the template chooser, and an
+    # empty file is not a template: either alone passed as
+    # "issue templates present".
+    template_dir = root / ".github" / "ISSUE_TEMPLATE"
+    templates = [path for path in template_dir.glob("*")
+                 if path.is_file()
+                 and path.suffix.lower() in (".md", ".yml", ".yaml")
+                 and path.name.lower() not in ("config.yml", "config.yaml")
+                 and path.stat().st_size > 0] \
+        if template_dir.is_dir() else []
     if not templates:
         report.add("community.issue-templates", "info", "No issue templates",
                    "Add bug/feature templates so reports arrive usable.")
-    workflows = list((root / ".github" / "workflows").glob("*.y*ml")) \
-        if (root / ".github" / "workflows").is_dir() else []
+    # An empty file, or one holding only a name, runs nothing:
+    # it passed as CI present. A workflow needs jobs.
+    workflow_dir = root / ".github" / "workflows"
+    workflows = [path for path in workflow_dir.glob("*")
+                 if path.is_file()
+                 and path.suffix.lower() in (".yml", ".yaml")
+                 and re.search(r"(?m)^jobs\s*:", _read(path))] \
+        if workflow_dir.is_dir() else []
     if not workflows:
         report.add("community.ci", "warning", "No GitHub Actions workflow",
                    "Run the tests in CI so the badge means something.")

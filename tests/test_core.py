@@ -68,7 +68,7 @@ def make_repo(root, readme=GOOD_README, licence=MIT):
     (templates / "bug.md").write_text("bug\n")
     workflows = root / ".github" / "workflows"
     workflows.mkdir(parents=True, exist_ok=True)
-    (workflows / "ci.yml").write_text("name: CI\n")
+    (workflows / "ci.yml").write_text("name: CI\non: [push]\njobs:\n  test:\n    runs-on: ubuntu-latest\n")
     (root / "pyproject.toml").write_text(
         '[project]\nversion = "1.2.3"\ndescription = "Tidy tables from plain lists"\n')
     return root
@@ -368,6 +368,27 @@ class CliTests(unittest.TestCase):
             text = format_text(report)
             self.assertNotIn("\x1b", text)
             self.assertNotIn("\nERROR forged", text)
+
+    def test_github_readme_and_licence_variants_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".github").mkdir()
+            (root / ".github" / "README.md").write_text(GOOD_README)
+            (root / "LICENSE-MIT").write_text(MIT)
+            # config.yml alone and an empty workflow are not
+            # templates or CI.
+            templates = root / ".github" / "ISSUE_TEMPLATE"
+            templates.mkdir()
+            (templates / "config.yml").write_text(
+                "blank_issues_enabled: false\n")
+            workflows = root / ".github" / "workflows"
+            workflows.mkdir()
+            (workflows / "ci.yml").write_text("")
+            checks = [f.check for f in lint(root, today=TODAY).findings]
+            self.assertNotIn("readme.exists", checks)
+            self.assertNotIn("licence.exists", checks)
+            self.assertIn("community.issue-templates", checks)
+            self.assertIn("community.ci", checks)
 
     def test_topics_github_would_reject_are_flagged(self):
         with tempfile.TemporaryDirectory() as tmp:

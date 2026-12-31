@@ -43,9 +43,11 @@ shopfront-linter . \
 ```
 
 Description, topics and homepage live in GitHub settings rather than
-the checkout, so pass them in — the Action below fills most of them
-from the repository itself. Anything found in `pyproject.toml` or
-`package.json` is used as a fallback.
+the checkout, so pass them in. The Action below fills description,
+homepage and repo from the repository itself; topics have no such
+default, so pass them explicitly or the topics check will warn.
+Anything found in `pyproject.toml` or `package.json` is used as a
+fallback for description and version.
 
 ## Example output
 
@@ -59,7 +61,11 @@ WARN  [metadata.topics] No topics supplied
 
 Every finding names the check, the problem and the fix. The score
 starts at 100 and deducts 15 per error, 5 per warning and 1 per
-info note. It is a guide for spotting drift, not a quality grade.
+info note. A tidy repository normally scores 99, not 100: the
+social-preview-uploaded note is always an info finding, because a
+checkout cannot prove the image is uploaded in Settings. Set
+`min-score` with that in mind. The score is a guide for spotting
+drift, not a quality grade.
 
 ## What it checks
 

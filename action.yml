@@ -59,8 +59,8 @@ runs:
           --description "$INPUT_DESCRIPTION" \
           --topics "$INPUT_TOPICS" \
           --homepage "$INPUT_HOMEPAGE" \
-          --repo "$INPUT_REPO" > shopfront-report.md
+          --repo "$INPUT_REPO" > "$RUNNER_TEMP/shopfront-report.md"
         status=$?
-        cat shopfront-report.md
-        cat shopfront-report.md >> "$GITHUB_STEP_SUMMARY"
+        cat "$RUNNER_TEMP/shopfront-report.md"
+        cat "$RUNNER_TEMP/shopfront-report.md" >> "$GITHUB_STEP_SUMMARY"
         exit $status

@@ -386,6 +386,25 @@ def _project_metadata(root: Path):
     return meta
 
 
+def _visible(text: str) -> str:
+    """Text a visitor actually reads: image alt and link
+    text count, the markup and invisible characters do not.
+    An image-only "# ![](x.png)" heading and a description
+    of zero-width spaces both read as present and show
+    nothing."""
+    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = "".join(
+        char for char in text
+        if ord(char) not in (0x200B, 0x200E, 0x200F, 0x00AD,
+                             0x180E, 0xFEFF, 0x061C)
+        and not 0x2060 <= ord(char) <= 0x2064
+        and not 0x202A <= ord(char) <= 0x202E
+        and not 0x2066 <= ord(char) <= 0x2069)
+    return text.strip()
+
+
 def check_readme(root: Path, report: Report, today: date):
     # GitHub renders a README from the root, .github/ or docs/;
     # looking only at the root called a repo with a perfectly
@@ -411,9 +430,13 @@ def check_readme(root: Path, report: Report, today: date):
     # A setext H1 (Title over ===) and an HTML <h1> render as
     # the same top-level title on GitHub; only the ATX form
     # counted, so those READMEs read as title-less.
-    if not (re.search(r"^#\s+\S", prose_only, re.M)
-            or re.search(r"^\S[^\n]*\n=+\s*$", prose_only, re.M)
-            or re.search(r"<h1\b[^>]*>\s*\S", prose_only, re.I)):
+    title_candidates = (
+        re.findall(r"^#\s+(.*)$", prose_only, re.M)
+        + re.findall(r"^(\S[^\n]*)\n=+\s*$", prose_only, re.M)
+        + re.findall(r"<h1\b[^>]*>(.*?)</h1>", prose_only,
+                     re.I | re.S))
+    if not any(any(char.isalnum() for char in _visible(candidate))
+               for candidate in title_candidates):
         report.add("readme.title", "warning", "README has no top-level '# Title'",
                    "Start with the project name as an H1.")
     words = len(text.split())
@@ -431,7 +454,25 @@ def check_readme(root: Path, report: Report, today: date):
         report.add("readme.install", "warning",
                    "No install / quick start / usage section found",
                    "Show the shortest path from clone to first result.")
-    if not re.search(r"(?m)^\s{0,3}(?:```|~~~)", text):
+    # An empty fence, or one holding only a comment, is not
+    # an example a visitor can copy.
+    example_lines = []
+    fence_char = None
+    fence_len = 0
+    for line in text.splitlines():
+        match = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
+        if fence_char is None:
+            if match:
+                fence_char = match.group(1)[0]
+                fence_len = len(match.group(1))
+        elif match and match.group(1)[0] == fence_char \
+                and len(match.group(1)) >= fence_len:
+            fence_char = None
+        else:
+            example_lines.append(line.strip())
+    if not any(line and not line.startswith(("#", "//", "<!--"))
+               and any(char.isalnum() for char in line)
+               for line in example_lines):
         report.add("readme.example", "warning", "No code block or example in README",
                    "Add a copy-pasteable example with its output.")
     if not re.search(r"\blicen[cs]\w*", lower):
@@ -558,6 +599,15 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
             broken.append(target)
         elif not resolved.exists():
             broken.append(target)
+        elif "#" in target and resolved.suffix.lower() in (
+                ".md", ".markdown"):
+            # The file existing is not the anchor existing:
+            # docs/guide.md#no-such-heading lands at the top
+            # of the guide and passed as a working link.
+            fragment = unquote(target.split("#", 1)[1])
+            if fragment and fragment not in _heading_slugs(
+                    _read(resolved)):
+                broken.append(target)
     for target in sorted(set(broken))[:5]:
         report.add("readme.local-links", "error",
                    f"README links to missing file: {target}",
@@ -633,7 +683,9 @@ def check_licence(root: Path, report: Report, today: date):
 
 def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str):
     project = _project_metadata(root)
-    description = (metadata.get("description") or project.get("description") or "").strip()
+    description = _visible(
+        metadata.get("description")
+        or project.get("description") or "")
     report.ran("metadata.description", "metadata.topics",
                "metadata.homepage")
     if not description:

@@ -788,6 +788,20 @@ class Round30ShopfrontTests(unittest.TestCase):
                 "metadata.homepage",
                 [f.check for f in report.findings], homepage)
 
+    def test_invisible_title_example_and_description(self):
+        report = self._lint(
+            {"README.md": "# ![](x.png)\n\ninstall licence\n"
+             + "word " * 90 + "\n```\n# only a comment\n```\n"
+             + "[Guide](docs/guide.md#no-such-heading)\n",
+             "x.png": "x", "docs/guide.md": "# Guide\n\n## Install\n"},
+            {"repo": "me/mine", "description": "\u200b" * 30,
+             "topics": ["a", "b", "c"],
+             "homepage": "https://docs.python.org/x"})
+        checks = [f.check for f in report.findings]
+        for check in ("readme.title", "readme.example",
+                      "readme.local-links", "metadata.description"):
+            self.assertIn(check, checks)
+
 
 if __name__ == "__main__":
     unittest.main()

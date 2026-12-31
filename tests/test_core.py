@@ -305,6 +305,7 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             outside = Path(tmp) / "outside.md"
             outside.write_text("exists here, not on GitHub")
+            (Path(tmp) / "repo").mkdir()
             root = make_repo(Path(tmp) / "repo",
                              readme=GOOD_README + "\n[up](../outside.md)\n")
             report = lint(root, today=TODAY)

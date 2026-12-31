@@ -1,14 +1,20 @@
 # Copy into .github/workflows/shopfront.yml in the repository
-# you want checked.
+# you want checked. Change the topics to that repository's topics:
+# there is no default, and the topics check warns without them.
+# For an immutable build, pin a full commit SHA instead of @v1.
 name: Shopfront
 
 on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   shopfront:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: t3hj/repo-shopfront-linter@v1

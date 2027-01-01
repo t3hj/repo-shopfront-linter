@@ -2024,7 +2024,9 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                 # wrong-repository one passed in silence.
                 "gitlab.com", "dev.azure.com",
                 "ci.appveyor.com", "badge.buildkite.com",
-                "ci.codeberg.org"}
+                "ci.codeberg.org", "cloud.drone.io",
+                "badgen.net", "api.travis-ci.com",
+                "api.travis-ci.org"}
     has_ci = False
     for url in badges:
         # The host must be the badge service itself:
@@ -2061,7 +2063,19 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                 r"|gitlab/(?:pipeline-status|coverage)"
                 r"/[\w.-]+/[\w.-]+"
                 r"|appveyor/(?:ci|build)/[\w.-]+/[\w.-]+"
-                r"|azure-devops/build/[\w.-]+/[\w.-]+/[^/]+)"),
+                r"|azure-devops/build/[\w.-]+/[\w.-]+/[^/]+"
+                # The shields spellings of the other CI
+                # services read as no build status at all:
+                # bitbucket pipelines, circleci/travis/
+                # codecov/coveralls via shields.
+                r"|bitbucket/pipelines/[\w.-]+/[\w.-]+"
+                r"|circleci/build/(?:github|bitbucket)"
+                r"/[\w.-]+/[\w.-]+"
+                r"|travis/(?:com/)?[\w.-]+/[\w.-]+"
+                r"|codecov/c/(?:github|gitlab|bitbucket)"
+                r"/[\w.-]+/[\w.-]+"
+                r"|coveralls/(?:github|gitlab|bitbucket)"
+                r"/[\w.-]+/[\w.-]+)"),
             "codecov.io": r"/gh/[\w.-]+/[\w.-]+(?:\.svg|/|$)",
             "circleci.com": (
                 r"/(?:gh|pipelines/github)/"
@@ -2076,7 +2090,12 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                 r"/(?:repos/)?github/"
                 r"[\w.-]+/[\w.-]+(?:\.svg|/|$)"),
             "gitlab.com": (
-                r"/[\w.-]+(?:/[\w.-]+)+/badges/[^/]+/"
+                # GitLab's own badge URL carries a /-/
+                # segment before badges/; without it the
+                # capture below read the project as
+                # owner/repo/- and flagged a correct badge
+                # as pointing at another repository.
+                r"/[\w.-]+(?:/[\w.-]+)+/(?:-/)?badges/[^/]+/"
                 r"(?:pipeline|coverage)\.svg(?:[/?#]|$)"),
             # Azure/Buildkite badge URLs name a pipeline, not
             # a repository: they prove a build runs, and no
@@ -2090,6 +2109,16 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
             "ci.codeberg.org": (
                 r"/api/badges/[\w.-]+/[\w.-]+/status\.svg"
                 r"(?:[/?#]|$)"),
+            "cloud.drone.io": (
+                r"/api/badges/[\w.-]+/[\w.-]+/status\.svg"
+                r"(?:[/?#]|$)"),
+            "badgen.net": (
+                r"/github/checks/[\w.-]+/[\w.-]+"
+                r"(?:[/?#]|$)"),
+            "api.travis-ci.com": (
+                r"/[\w.-]+/[\w.-]+(?:\.svg|/|$)"),
+            "api.travis-ci.org": (
+                r"/[\w.-]+/[\w.-]+(?:\.svg|/|$)"),
         }
         if host in ci_hosts and re.match(
                 ci_shapes[host], path, re.I):
@@ -2108,7 +2137,12 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                 re.match(
                     r"/(?:github/(?:actions/workflow/status|"
                     r"workflow/status)|gitlab/(?:pipeline-status|"
-                    r"coverage)|appveyor/(?:ci|build))"
+                    r"coverage)|appveyor/(?:ci|build)"
+                    r"|bitbucket/pipelines"
+                    r"|circleci/build/(?:github|bitbucket)"
+                    r"|travis(?:/com)?"
+                    r"|codecov/c/(?:github|gitlab|bitbucket)"
+                    r"|coveralls/(?:github|gitlab|bitbucket))"
                     r"/([\w.-]+/[\w.-]+?)"
                     r"(?:\.svg)?(?:[/?#]|$)", path, re.I)
                 # A shields metric badge names its repository
@@ -2140,7 +2174,9 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                 r"([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)",
                 path, re.I)
         elif host in ("travis-ci.com", "travis-ci.org",
-                      "app.travis-ci.com"):
+                      "app.travis-ci.com",
+                      "api.travis-ci.com",
+                      "api.travis-ci.org"):
             match = re.match(
                 r"/([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)",
                 path, re.I)
@@ -2148,15 +2184,20 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
             # The whole namespace path is the project: a
             # subgroup project is not the owner/name repo.
             match = re.match(
-                r"/([\w.-]+(?:/[\w.-]+)+)/badges/", path, re.I)
+                r"/([\w.-]+(?:/[\w.-]+)+?)(?:/-)?/badges/",
+                path, re.I)
         elif host == "ci.appveyor.com":
             match = re.match(
                 r"/api/projects/status/github/"
                 r"([\w.-]+/[\w.-]+?)(?:[/?#]|$)", path, re.I)
-        elif host == "ci.codeberg.org":
+        elif host in ("ci.codeberg.org", "cloud.drone.io"):
             match = re.match(
                 r"/api/badges/([\w.-]+/[\w.-]+)/status\.svg",
                 path, re.I)
+        elif host == "badgen.net":
+            match = re.match(
+                r"/github/checks/([\w.-]+/[\w.-]+?)"
+                r"(?:\.svg)?(?:[/?#]|$)", path, re.I)
         elif host == "coveralls.io":
             match = re.match(
                 r"/(?:repos/)?github/([\w.-]+/[\w.-]+?)"

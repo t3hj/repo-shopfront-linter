@@ -1488,5 +1488,37 @@ class TestLicenceMismatch(unittest.TestCase):
                 [f.check for f in report.findings])
 
 
+class TestMoreUnsafeReadmeLinks(unittest.TestCase):
+    def test_login_webhook_signed_and_local_links_flagged(self):
+        links = "\n".join(
+            f"[x{i}]({url})" for i, url in enumerate((
+                "https://example.org/login/abc123secretvalue",
+                "https://example.org/auth/abc123secretvalue",
+                "https://example.org/unsubscribe/abc123secretvalue",
+                "https://example.org/confirm/abc123secretvalue",
+                "https://hooks.slack.com/services/T/B/abc123secret",
+                "https://discord.com/api/webhooks/123/abc123secret",
+                "https://example.org/f?X-Amz-Signature=abc123secret",
+                "blob:https://example.org/1234",
+                "view-source:https://example.org",
+                "https://example.lan/admin",
+                "https://example.org:99999/")))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp, readme=GOOD_README + "\n" + links)
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            messages = [f.message for f in report.findings
+                        if f.check == "readme.unsafe-links"]
+            self.assertTrue(messages)
+            self.assertNotIn("abc123secret", " ".join(messages))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(
+                tmp, readme=GOOD_README
+                + "\n[login](https://example.org/login)\n")
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertNotIn(
+                "readme.unsafe-links",
+                [f.check for f in report.findings])
+
+
 if __name__ == "__main__":
     unittest.main()

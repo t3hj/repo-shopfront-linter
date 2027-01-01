@@ -770,7 +770,8 @@ def _unsafe_link_reason(target: str):
     the credential being flagged."""
     lowered = target.strip().lower()
     if lowered.startswith(("javascript:", "vbscript:", "file:",
-                           "data:text/html")):
+                           "data:text/html", "blob:", "about:",
+                           "chrome:", "view-source:")):
         return "a script or local-file scheme"
     if not lowered.startswith(("http://", "https://", "//")):
         return None
@@ -780,7 +781,24 @@ def _unsafe_link_reason(target: str):
         host = (parts.hostname or "").lower().rstrip(".")
     except ValueError:
         return None
+    # An invalid port or a space in the host is a link no
+    # browser can follow; the homepage check already
+    # refuses both, the README check passed them.
+    try:
+        port = parts.port
+    except ValueError:
+        return "an invalid host or port"
+    if port == 0 or not host or " " in host:
+        return "an invalid host or port"
     if parts.username or parts.password:
+        return "embedded credentials"
+    # Webhook URLs are posting credentials in path form,
+    # whatever host shape they take.
+    if host in ("hooks.slack.com", "maker.ifttt.com") \
+            or host.endswith(".make.com") \
+            or (host in ("discord.com", "discordapp.com")
+                and "/api/webhooks/" in parts.path) \
+            or host == "hooks.zapier.com":
         return "embedded credentials"
     credential_text = unquote(
         "?" + parts.query + "#" + parts.fragment
@@ -789,6 +807,9 @@ def _unsafe_link_reason(target: str):
             r"(?i)(?:^|[?&#;/])(?:api[_-]?key|access[_-]?token|"
             r"refresh[_-]?token|client[_-]?secret|auth|token|"
             r"secret|password|passwd|pwd|signature|sig|code|"
+            r"x-amz-signature|x-goog-signature|"
+            r"x-amz-credential|x-goog-credential|"
+            r"x-amz-security-token|"
             r"key|session|sessionid|otp|credential|"
             r"private[_-]?key|auth[_-]?token|id[_-]?token|"
             r"product[_-]?key|access[_-]?code|invite[_-]?code|"
@@ -796,12 +817,15 @@ def _unsafe_link_reason(target: str):
             or re.search(
                 r"(?i)/(?:webhooks?|hooks|magic|reset-password|"
                 r"password-reset|reset|verify|verify-email|"
-                r"invite|share|download)/[A-Za-z0-9._-]{12,}",
+                r"invite|share|download|confirm|activate|"
+                r"login|auth|unsubscribe)/[A-Za-z0-9._-]{12,}",
                 parts.path):
         return "embedded credentials"
     if host in ("localhost", "localhost.localdomain") \
             or host.endswith((".localhost", ".local",
-                              ".internal", ".test", ".invalid")) \
+                              ".internal", ".test", ".invalid",
+                              ".example", ".lan", ".corp",
+                              ".home", ".arpa")) \
             or _is_private_ip(host):
         return "a localhost or private address"
     return None
@@ -1171,6 +1195,9 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                 # the signed-URL forms published in the
                 # sidebar exactly like api_key did.
                 r"secret|password|passwd|pwd|signature|sig|code|"
+            r"x-amz-signature|x-goog-signature|"
+            r"x-amz-credential|x-goog-credential|"
+            r"x-amz-security-token|"
                 r"key|session|sessionid|otp|credential|"
                 r"private[_-]?key|auth[_-]?token|id[_-]?token|"
                 # Camel-case and signed-URL spellings:
@@ -1250,7 +1277,8 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                 # /webhook/<token> published in the sidebar.
                 r"(?i)/(?:webhooks?|hooks|magic|"
                 r"reset-password|password-reset|reset|verify|"
-                r"invite|share|download)/"
+                r"invite|share|download|confirm|activate|"
+                r"login|auth|unsubscribe)/"
                 r"[A-Za-z0-9._-]{12,}",
                 parts.path) or re.search(
                 r"[?&#;/][a-z][a-z0-9]*"
@@ -1288,7 +1316,8 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                                   # .example are documentation
                                   # names, .arpa is infrastructure.
                                   ".test", ".invalid", ".example",
-                                  ".arpa")) \
+                                  ".arpa", ".lan", ".corp",
+                                  ".home")) \
                 or host == "::1" \
                 or ("." not in host and ":" not in host) \
                 or _is_private_ip(host):

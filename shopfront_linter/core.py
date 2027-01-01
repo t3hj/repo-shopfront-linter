@@ -1892,7 +1892,27 @@ def check_licence(root: Path, report: Report, today: date,
                 r"modified)\b|\bnot be (?:copied|"
                 r"distributed) without\b|"
                 r"\bno (?:use|copying|distribution) "
-                r"without (?:prior )?written permission\b",
+                r"without (?:prior )?written permission\b|"
+                # The list and grant forms are the same
+                # restriction: "No use, copying or
+                # distribution is permitted", "no licence
+                # is granted to use..." and "All rights
+                # reserved. This software is proprietary"
+                # (the reserved-first order) read as plain
+                # MIT beside the forms above.
+                r"\bno (?:use|copying|distribution|"
+                r"modification)(?:\s*,\s*(?:or\s+)?"
+                r"(?:use|copying|distribution|modification)"
+                r"|\s+or\s+(?:use|copying|distribution|"
+                r"modification))+\s+is permitted\b|"
+                r"\bno licen[cs]e is granted\b|"
+                r"\ball rights reserved\b[^.]{0,80}"
+                r"\bproprietary\b|"
+                r"\bnot permitted to (?:use|copy|"
+                r"distribute|modify)\b|"
+                r"\b(?:use|copying|distribution) "
+                r"(?:is )?(?:strictly )?"
+                r"(?:prohibited|forbidden)\b",
                 _strip_html_comments(text)):
         report.add(
             "licence.mismatch", "warning",
@@ -3417,6 +3437,22 @@ def _script_can_fail(script, root=None, _depth=0):
     return last_counts if set_plus_e else False
 
 
+def _is_setup_use(use):
+    # A job whose steps only check out the code, install a
+    # toolchain or restore a cache tests nothing: checkout
+    # alone was already theatre, but checkout plus
+    # setup-python (or cache alone) counted as CI beside
+    # it, and the badge went green on an empty promise.
+    name = use.strip().strip("\"'").lower().split("@")[0]
+    return name.startswith((
+        "actions/checkout", "actions/setup-",
+        "actions/cache", "actions/upload-artifact",
+        "actions/download-artifact",
+        "actions/configure-pages",
+        "actions/upload-pages-artifact",
+        "docker/setup-"))
+
+
 def check_community_files(root: Path, report: Report):
     report.ran("community.contributing",
                "community.issue-templates", "community.ci")
@@ -3531,6 +3567,27 @@ def check_community_files(root: Path, report: Report):
                         r"\bbranches\s*:", value) \
                     and "pull_request" not in value:
                 return False
+            # A flow filter with no surviving positive
+            # pattern ("{push: {branches: ['!main']}}")
+            # never fires: GitHub requires a positive
+            # pattern, and one negated later cancels
+            # itself. It counted as CI beside the block
+            # form fixed below.
+            if "pull_request" not in value \
+                    and "merge_group" not in value:
+                for flow in re.finditer(
+                        r"\b(?:branches|tags|paths)\s*:\s*"
+                        r"\[([^\]]*)\]", value):
+                    patterns = [
+                        item.strip(" \t\"'")
+                        for item in flow.group(1).split(",")
+                        if item.strip()]
+                    if patterns and not any(
+                            not pattern.startswith("!")
+                            and "!" + pattern not in
+                            patterns[patterns.index(pattern):]
+                            for pattern in patterns):
+                        return False
         if not value:
             rest = text[trigger.end():]
             if not re.search(r"(?m)^[ \t]+\S", rest):
@@ -3672,6 +3729,53 @@ def check_community_files(root: Path, report: Report):
                     return True
                 if _paths_match_nothing(event_lines):
                     return True
+                # A branches/tags/paths filter with no
+                # surviving positive pattern never fires:
+                # "branches: ['!main']" (GitHub requires a
+                # positive pattern) and "['main', '!main']"
+                # (the negation cancels the only positive)
+                # counted as CI beside the "**"-ignore
+                # form. A surviving positive ("['*',
+                # '!main']") still gates.
+                for key in ("branches", "tags", "paths"):
+                    patterns = []
+                    for i, line in enumerate(event_lines):
+                        flow = re.match(
+                            r"\s*" + key +
+                            r"\s*:\s*\[([^\]]*)\]", line)
+                        if flow:
+                            patterns.extend(
+                                item.strip(" \t\"'")
+                                for item in
+                                flow.group(1).split(",")
+                                if item.strip())
+                            continue
+                        if re.match(
+                                r"\s*" + key +
+                                r"\s*:\s*(?:#.*)?$", line):
+                            indent = len(line) - len(
+                                line.lstrip())
+                            for follow in \
+                                    event_lines[i + 1:]:
+                                if not follow.strip():
+                                    continue
+                                if len(follow) - len(
+                                        follow.lstrip()) \
+                                        <= indent:
+                                    break
+                                item = re.match(
+                                    r"\s*-\s*(.+?)\s*$",
+                                    follow)
+                                if item:
+                                    patterns.append(
+                                        item.group(1).strip(
+                                            "\"'"))
+                    if patterns and not any(
+                            not pattern.startswith("!")
+                            and "!" + pattern not in
+                            patterns[patterns.index(pattern):]
+                            for pattern in patterns):
+                        return True
                 if re.search(
                         r"(?m)^\s*(?:branches|tags|paths)"
                         r"-ignore\s*:\s*\[[^\]]*"
@@ -3766,7 +3870,7 @@ def check_community_files(root: Path, report: Report):
             return any(
                 _script_can_fail(run, root)
                 for run in runs) or any(
-                    "actions/checkout" not in use
+                    not _is_setup_use(use)
                     for use in uses)
         match = re.search(r"(?m)^jobs\s*:\s*(\{\})?\s*(?:#.*)?$",
                           text)
@@ -4017,7 +4121,7 @@ def check_community_files(root: Path, report: Report):
                     for use in re.findall(
                             r"uses\s*:\s*['\"]?"
                             r"([^,'\"}\]]+)", line):
-                        if "actions/checkout" not in use:
+                        if not _is_setup_use(use):
                             step["uses"] = use
                     if re.search(
                             r"continue-on-error\s*:\s*['\"]?(?:true|yes|on|\$\{\{\s*true\s*\}\})",
@@ -4077,7 +4181,7 @@ def check_community_files(root: Path, report: Report):
             if step["off"] or step["coe"]:
                 return False
             if step["uses"] and \
-                    "actions/checkout" not in step["uses"]:
+                    not _is_setup_use(step["uses"]):
                 return True
             # "pytest || true" and "! pytest" are CI
             # theatre with a real command in them: the

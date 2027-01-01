@@ -2131,7 +2131,8 @@ def _normalise_repo(repo: str) -> str:
     return repo.removesuffix(".git").strip("/")
 
 
-def check_badges(readme_text: str, report: Report, metadata: dict):
+def check_badges(readme_text: str, report: Report, metadata: dict,
+                 root=None):
     report.ran("badges.repo", "badges.ci")
     # A badge quoted in a code block is documentation, not a
     # badge: it flagged a wrong-repository error on a README
@@ -2180,6 +2181,21 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
         url = definitions.get((label or alt).strip().lower())
         if url:
             badges.append(url)
+    # A badge wrapped in a link: the image can name this
+    # repository while the click goes to another one's
+    # actions page. Keep the link beside its image.
+    badge_links = {}
+    for image, link in re.findall(
+            r"\[!\[[^\]]{0,500}\]\((https?://[^)\s]{1,2000})\)\]"
+            r"\((https?://[^)\s]{1,2000})\)",
+            readme_text, re.I):
+        badge_links[image] = link
+    for link, image in re.findall(
+            r"""<a\b[^>]{0,2000}\bhref=["'](https?://[^"']{1,2000})["']"""
+            r"""[^>]{0,2000}>\s*<img\b[^>]{0,2000}\bsrc=["']"""
+            r"""(https?://[^"']{1,2000})["']""",
+            readme_text, re.I):
+        badge_links[image] = link
     repo = _normalise_repo(metadata.get("repo") or "")
     ci_hosts = {"github.com", "img.shields.io", "codecov.io",
                 "circleci.com", "dl.circleci.com",
@@ -2203,6 +2219,7 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                 "app.bitrise.io"}
     has_ci = False
     for url in badges:
+        badge_is_ci = False
         # The host must be the badge service itself:
         # github.com.evil.com/.../actions and
         # evilgithub.com/... passed as this repo's CI badge
@@ -2287,7 +2304,8 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
             # a repository: they prove a build runs, and no
             # wrong-repository claim is read from them.
             "dev.azure.com": (
-                r"/[\w.-]+/[\w.-]+/_apis/build/status/[^/]+"),
+                r"/[\w.-]+/[\w.-]+/_apis/(?:build/status/[^/]+"
+                r"|test/coveragebadge)"),
             # The opaque project-id form is AppVeyor's
             # commonest badge; only the github/owner/repo
             # spelling counted, so a real build read as no
@@ -2322,6 +2340,7 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
         if host in ci_hosts and re.match(
                 ci_shapes[host], path, re.I):
             has_ci = True
+            badge_is_ci = True
         # Self-hosted CI badges carry the service's shape
         # on the owner's host: a Drone/Woodpecker
         # /api/badges/owner/repo/status.svg, a Gitea/
@@ -2341,8 +2360,31 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                              path, re.I) \
                 or (host.endswith(".semaphoreci.com")
                     and re.match(r"/badges/[\w.-]+\.svg"
-                                 r"(?:[/?#]|$)", path, re.I)):
+                                 r"(?:[/?#]|$)", path, re.I)) \
+                or (re.fullmatch(
+                        r"codebuild\.[\w-]+\.amazonaws\.com",
+                        host)
+                    and re.match(r"/badges(?:[/?#]|$)",
+                                 path, re.I)) \
+                or re.match(
+                    r"/api/v1/teams/[^/]+/pipelines/[^/]+"
+                    r"(?:/jobs/[^/]+)?/badge(?:[/?#]|$)",
+                    path, re.I) \
+                or re.match(r"/badges/[^/]+\.svg(?:[/?#]|$)",
+                            path, re.I) \
+                or re.match(
+                    r"/go/api/pipelines/[^/]+/badge"
+                    r"(?:[/?#]|$)", path, re.I) \
+                or re.match(
+                    r"/plugins/servlet/wittified/"
+                    r"build-status/[^/]+(?:[/?#]|$)",
+                    path, re.I):
+            # CodeBuild, Concourse, Buildbot, GoCD and
+            # Bamboo badges read as no build status beside
+            # Jenkins/TeamCity; the shape is the service's
+            # own, on whatever host serves it.
             has_ci = True
+            badge_is_ci = True
         # Case is spelling in the path too: an uppercase
         # /ACTIONS/ or /GH/ counted as CI (the shape check
         # is case-insensitive) while the wrong-repository
@@ -2471,10 +2513,91 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
             match = re.match(
                 r"/g/([\w.-]+/[\w.-]+?)"
                 r"(?:/badges/|[/?#]|$)", path, re.I)
+        elif host == "codeclimate.com":
+            match = re.match(
+                r"/github/([\w.-]+/[\w.-]+?)(?:/|$)",
+                path, re.I)
+        elif host == "codefactor.io":
+            match = re.match(
+                r"/repository/github/([\w.-]+/[\w.-]+?)"
+                r"(?:/|$)", path, re.I)
+        elif host == "api.scorecard.dev":
+            match = re.match(
+                r"/projects/github\.com/([\w.-]+/[\w.-]+?)"
+                r"(?:/|$)", path, re.I)
+        elif host == "api.reuse.software":
+            match = re.match(
+                r"/badge/github\.com/([\w.-]+/[\w.-]+?)"
+                r"(?:/|$)", path, re.I)
+        elif host == "requires.io":
+            match = re.match(
+                r"/github/([\w.-]+/[\w.-]+?)(?:/|$)",
+                path, re.I)
+        elif host == "pyup.io":
+            match = re.match(
+                r"/repos/github/([\w.-]+/[\w.-]+?)(?:/|$)",
+                path, re.I)
+        elif host == "app.fossa.com":
+            # The repository rides percent-encoded in the
+            # path (git%2Bgithub.com%2Fowner%2Frepo.svg);
+            # the path is already unquoted above.
+            match = re.match(
+                r"/api/projects/git\+github\.com/"
+                r"([\w.-]+/[\w.-]+?)(?:\.svg|/|$)",
+                path, re.I)
         if match and repo and match.group(1).lower() != repo.lower():
             report.add("badges.repo", "error",
                        f"Badge points at {match.group(1)}, not {repo}",
                        "Point the badge at this repository.")
+        # A CI badge naming a workflow file that is not in
+        # the checkout shows no status at all: the badge
+        # was copied, or the workflow was deleted, and the
+        # build-status check passed on the picture alone.
+        workflow = re.match(
+            r"/[\w.-]+/[\w.-]+/actions/workflows/"
+            r"([^/]+\.ya?ml)/badge\.svg(?:[/?#]|$)",
+            path, re.I)
+        if workflow is None and host == "img.shields.io":
+            workflow = re.match(
+                r"/github/(?:actions/workflow/status|"
+                r"workflow/status)/[\w.-]+/[\w.-]+/"
+                r"([^/]+\.ya?ml)(?:[/?#]|$)", path, re.I)
+        if workflow and root is not None and repo and match \
+                and match.group(1).lower() == repo.lower():
+            name = workflow.group(1)
+            if not any(
+                    (Path(root) / directory / name).is_file()
+                    and _inside(Path(root),
+                                Path(root) / directory / name)
+                    for directory in (".github/workflows",
+                                      ".gitea/workflows",
+                                      ".forgejo/workflows")):
+                report.add(
+                    "badges.ci", "warning",
+                    f"CI badge names workflow {name}, which "
+                    f"is not in the repository",
+                    "Point the badge at a workflow that "
+                    "exists, or add the workflow.")
+        # The click target is part of the claim: an
+        # own-repository badge linking to another
+        # repository's actions page passed in silence.
+        link = badge_links.get(url)
+        if link and repo and (match or badge_is_ci):
+            link_parts = urlsplit(link)
+            link_host = (link_parts.hostname or "").lower() \
+                .rstrip(".").removeprefix("www.")
+            link_match = re.match(
+                r"/([\w.-]+/[\w.-]+?)(?:/|$)",
+                unquote(link_parts.path), re.I) \
+                if link_host == "github.com" else None
+            if link_match and \
+                    link_match.group(1).lower() != repo.lower():
+                report.add(
+                    "badges.repo", "error",
+                    f"Badge links to {link_match.group(1)}, "
+                    f"not {repo}",
+                    "Point the badge link at this "
+                    "repository.")
     # A licence badge contains the word "badge" — it satisfied
     # the build-status check on its own. Only a badge that
     # actually reports a build or coverage run counts.
@@ -2737,7 +2860,7 @@ def lint(root, metadata=None, today=None, disabled=()):
     readme_text = check_readme(root, report, today)
     check_licence(root, report, today)
     check_metadata(root, report, metadata, readme_text)
-    check_badges(readme_text, report, metadata)
+    check_badges(readme_text, report, metadata, root=root)
     check_social_preview(root, report)
     check_community_files(root, report)
     if disabled:

@@ -95,6 +95,12 @@ _SPDX_IDS = {
     "artistic-2.0", "zlib", "wtfpl", "0bsd", "bsl-1.0",
     "ofl-1.1", "upl-1.0", "ms-pl", "postgresql",
     "python-2.0", "cc-by-4.0", "cc-by-sa-4.0",
+    # Blue Oak, GFDL, the CC-NC/ND variants and
+    # LGPL-2.0 are the same statement under ids the
+    # set did not carry; their full texts recognised.
+    "blueoak-1.0.0", "gfdl-1.3", "gfdl-1.2",
+    "cc-by-nc-4.0", "cc-by-nd-4.0", "cc-by-nc-sa-4.0",
+    "cc-by-nc-nd-4.0", "lgpl-2.0", "mpl-1.1",
 }
 
 
@@ -102,8 +108,10 @@ def _licence_recognised(text):
     lowered = text.lower()
     names = [name for name, marker in LICENCE_MARKERS.items()
              if marker.lower() in lowered]
+    # A parenthesised expression ("(MIT OR Apache-2.0)")
+    # is the same identifier statement.
     match = re.search(
-        r"spdx-license-identifier:\s*([A-Za-z0-9.+-]+)",
+        r"spdx-license-identifier:\s*\(?([A-Za-z0-9.+-]+)",
         lowered)
     if match:
         # GPL-3.0-only / LGPL-3.0-or-later are the current
@@ -1056,7 +1064,7 @@ def check_licence(root: Path, report: Report, today: date):
             "MIT": {"mit", "mit-0"},
             "Apache-2.0": {"apache-2.0"},
             "GPL": {"gpl-2.0", "gpl-3.0"},
-            "LGPL": {"lgpl-2.1", "lgpl-3.0"},
+            "LGPL": {"lgpl-2.0", "lgpl-2.1", "lgpl-3.0"},
             "AGPL": {"agpl-3.0"},
             "BSD": {"bsd-2-clause", "bsd-3-clause", "0bsd"},
             "MPL-2.0": {"mpl-2.0"},
@@ -1064,6 +1072,11 @@ def check_licence(root: Path, report: Report, today: date):
             "Unlicense": {"unlicense"},
             "EPL": {"epl-1.0", "epl-2.0"},
             "CC0": {"cc0-1.0"},
+            "Blue Oak": {"blueoak-1.0.0"},
+            "GFDL": {"gfdl-1.3", "gfdl-1.2"},
+            "CC-BY": {"cc-by-4.0", "cc-by-sa-4.0",
+                      "cc-by-nc-4.0", "cc-by-nd-4.0",
+                      "cc-by-nc-sa-4.0", "cc-by-nc-nd-4.0"},
         }
         known = set()
         for name in recognised:

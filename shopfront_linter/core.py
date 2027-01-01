@@ -40,6 +40,17 @@ LICENCE_MARKERS = {
     "MPL-2.0": "Mozilla Public License",
     "ISC": "ISC License",
     "Unlicense": "free and unencumbered software released into the public domain",
+    # AGPL/EPL/CC0/Boost/EUPL/CDDL/Artistic texts read as
+    # unrecognised beside MIT/Apache/GPL, so a correctly
+    # licensed repo was told to replace its licence.
+    "AGPL": "GNU AFFERO GENERAL PUBLIC LICENSE",
+    "EPL": "Eclipse Public License",
+    "CC0": "CC0 1.0 Universal",
+    "Boost": "Boost Software License",
+    "EUPL": "European Union Public Licence",
+    "EUPL (license spelling)": "European Union Public License",
+    "CDDL": "COMMON DEVELOPMENT AND DISTRIBUTION LICENSE",
+    "Artistic": "The Artistic License",
 }
 
 PLACEHOLDER_PATTERNS = [
@@ -54,6 +65,18 @@ PLACEHOLDER_PATTERNS = [
     (r"example\.com", "example.com placeholder link"),
     (r"<your[-_ ]", "Unfilled <your-...> placeholder"),
     (r"\bXXX+\b", "XXX placeholder"),
+    # Template and fill-in placeholders beside TODO:
+    # {{ project_name }}, YOUR_NAME_HERE, changeme,
+    # replace-me and [Your Name] all shipped unflagged.
+    (r"\{\{[^}]+\}\}", "Unfilled {{...}} template placeholder"),
+    (r"(?-i:\bYOUR_[A-Z0-9_]+\b)", "Unfilled YOUR_... placeholder"),
+    (r"\byour[-_][a-z0-9_-]*[-_]here\b",
+     "Unfilled your-...-here placeholder"),
+    (r"\bchange ?me\b", "'changeme' placeholder"),
+    (r"\breplace[- ]me\b", "'replace-me' placeholder"),
+    (r"\[your[^\]]*\]", "Unfilled [Your ...] placeholder"),
+    (r"\binsert\b[^.\n]{0,40}\bhere\b",
+     "'Insert ... here' placeholder"),
 ]
 
 

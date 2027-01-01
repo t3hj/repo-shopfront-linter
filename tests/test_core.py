@@ -1230,6 +1230,39 @@ class TestReadmeFormats(unittest.TestCase):
                     "readme.install",
                     [f.check for f in report.findings], heading)
 
+class TestTemplatePlaceholdersAndLicences(unittest.TestCase):
+    def test_template_placeholders_flag(self):
+        for text in ("{{ project_name }}", "YOUR_NAME_HERE",
+                     "your-api-key-here", "changeme",
+                     "replace-me", "[Your Name]",
+                     "Insert screenshot here"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + text + "\n")
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn(
+                    "readme.placeholder",
+                    [f.check for f in report.findings], text)
+
+    def test_more_licence_texts_recognised(self):
+        for licence in (
+                "GNU AFFERO GENERAL PUBLIC LICENSE\n"
+                "Copyright (c) 2026 Acme\n",
+                "Eclipse Public License - v 2.0\n"
+                "Copyright (c) 2026 Acme\n",
+                "CC0 1.0 Universal\n"
+                "Copyright (c) 2026 Acme\n",
+                "Boost Software License - Version 1.0\n"
+                "Copyright (c) 2026 Acme\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(tmp, licence=licence)
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertNotIn(
+                    "licence.recognised",
+                    [f.check for f in report.findings], licence)
+
 
 if __name__ == "__main__":
     unittest.main()

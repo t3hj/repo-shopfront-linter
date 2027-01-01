@@ -3512,6 +3512,109 @@ def _is_setup_use(use):
         "docker/setup-"))
 
 
+def _const_expr(value):
+    """A constant GitHub expression's truth, or None.
+
+    "if: ${{ !true }}", "if: ${{ 1 == 0 }}" and
+    "continue-on-error: ${{ !false }}" are the same
+    switches as false/true spelled with an operator;
+    only the literal spellings were read, so each counted
+    as CI that can fail. Literals, !, &&, ||, ==, != and
+    parentheses only: anything naming a context is not
+    constant and keeps the benefit of the doubt."""
+    text = str(value).strip().strip("\"'")
+    match = re.fullmatch(r"\$\{\{(.*)\}\}", text, re.S)
+    if match:
+        text = match.group(1).strip()
+    tokens = re.findall(
+        r"true|false|\d+(?:\.\d+)?|&&|\|\||==|!=|!|\(|\)",
+        text.lower())
+    if not tokens or "".join(tokens) != re.sub(
+            r"\s+", "", text.lower()):
+        return None
+    pos = 0
+
+    def peek():
+        return tokens[pos] if pos < len(tokens) else None
+
+    def parse_or():
+        nonlocal pos
+        value = parse_and()
+        while peek() == "||":
+            pos += 1
+            value = bool(value) or bool(parse_and())
+        return value
+
+    def parse_and():
+        nonlocal pos
+        value = parse_cmp()
+        while peek() == "&&":
+            pos += 1
+            value = bool(value) and bool(parse_cmp())
+        return value
+
+    def parse_cmp():
+        nonlocal pos
+        value = parse_unary()
+        while peek() in ("==", "!="):
+            op = tokens[pos]
+            pos += 1
+            other = parse_unary()
+            value = (value == other) if op == "==" \
+                else (value != other)
+        return value
+
+    def parse_unary():
+        nonlocal pos
+        if peek() == "!":
+            pos += 1
+            return not parse_unary()
+        if peek() == "(":
+            pos += 1
+            value = parse_or()
+            if peek() != ")":
+                raise ValueError
+            pos += 1
+            return value
+        token = peek()
+        if token is None:
+            raise ValueError
+        pos += 1
+        if token == "true":
+            return True
+        if token == "false":
+            return False
+        return float(token)
+
+    try:
+        value = parse_or()
+    except (ValueError, IndexError):
+        return None
+    if pos != len(tokens):
+        return None
+    return bool(value)
+
+
+def _if_never(value):
+    """An if: that cannot be true where it stands.
+
+    A constant-false expression, and failure()/
+    cancelled() on a step (or a job with no needs):
+    nothing has failed yet when the only test step is
+    reached, so it is skipped and the job goes green."""
+    if _const_expr(value) is False:
+        return True
+    text = str(value).strip().strip("\"'")
+    match = re.fullmatch(r"\$\{\{(.*)\}\}", text, re.S)
+    if match:
+        text = match.group(1).strip()
+    return bool(re.fullmatch(
+        r"(?:failure|cancelled)\s*\(\s*\)"
+        r"|!\s*success\s*\(\s*\)"
+        r"|success\s*\(\s*\)\s*==\s*false",
+        text.lower()))
+
+
 def check_community_files(root: Path, report: Report):
     report.ran("community.contributing",
                "community.issue-templates", "community.ci")
@@ -3557,7 +3660,7 @@ def check_community_files(root: Path, report: Report):
     # An empty file, or one holding only a name, runs nothing:
     # it passed as CI present. A workflow needs jobs.
     workflow_dir = root / ".github" / "workflows"
-    def _has_jobs(path):
+    def _has_jobs(path, reusable=False, depth=0):
         text = _read(path)
         # Tab indentation is invalid YAML and GitHub
         # rejects the workflow outright; the line reader
@@ -3572,6 +3675,16 @@ def check_community_files(root: Path, report: Report):
         # GitHub adds by default, so "; exit 0" and a
         # pipe into tee mask the failure again. Each
         # counted as CI beside a real test job.
+        # PYTEST_ADDOPTS=--collect-only in a workflow-,
+        # job- or step-level env turns "run: pytest" into
+        # a collection with no tests run; no env block
+        # was read at all, so each level counted as CI.
+        workflow_env_collect = bool(re.search(
+            r"(?m)^env\s*:\s*(?:#.*)?$"
+            r"(?:\n[ \t]+[^\n]*)*?"
+            r"\n[ \t]+PYTEST_ADDOPTS\s*:\s*[^\n]*"
+            r"(?:--collect-only|--co|--setup-plan)",
+            text))
         workflow_shell = None
         defaults_match = re.search(
             r"(?m)^defaults\s*:\s*(?:#.*)?$", text)
@@ -3660,7 +3773,13 @@ def check_community_files(root: Path, report: Report):
             inline = set(re.findall(
                 r"(?:^|[\[{,\s])[\"']?([a-z][a-z_]*)"
                 r"[\"']?\s*(?::|,|\]|}|$)", value))
-            if inline and not (inline & gating):
+            if reusable:
+                # A reusable-workflow call to a file with
+                # no workflow_call trigger is rejected by
+                # GitHub; the target existing was enough.
+                if "workflow_call" not in inline:
+                    return False
+            elif inline and not (inline & gating):
                 return False
             if inline and not (inline & {"push",
                                          "merge_group"}):
@@ -3958,7 +4077,14 @@ def check_community_files(root: Path, report: Report):
                         return False
                 return True
 
-            if not events or not any(
+            if reusable:
+                if not any(
+                        re.match(
+                            r"\s*[\"']?workflow_call[\"']?\s*:",
+                            event[0])
+                        for event in events):
+                    return False
+            elif not events or not any(
                     _gating(event) and not _neutered(event)
                     for event in events):
                 return False
@@ -3977,7 +4103,7 @@ def check_community_files(root: Path, report: Report):
             # The expression spelling is the same switch:
             # "continue-on-error: ${{ true }}" (job, step
             # and flow forms) counted as CI that can fail.
-            if re.search(r"continue-on-error\s*:\s*['\"]?(?:true|yes|on|\$\{\{\s*true\s*\}\})",
+            if re.search(r"continue-on-error\s*:\s*['\"]?(?:true|yes|on|\$\{\{\s*(?:true|!false|1\s*==\s*1)\s*\}\})",
                          text):
                 return False
             return any(
@@ -4029,15 +4155,11 @@ def check_community_files(root: Path, report: Report):
                 step["uses"] = value
             elif key == "shell":
                 step["shell"] = value
-            elif key == "if" and re.fullmatch(
-                    r"(?:false|0|\$\{\{\s*(?:false|0)"
-                    r"\s*\}\})", value):
+            elif key == "if" and _if_never(value):
                 step["off"] = True
             elif key == "continue-on-error" and (
                     value.lower() in ("true", "yes", "on")
-                    or re.fullmatch(
-                        r"\$\{\{\s*true\s*\}\}",
-                        value.lower())):
+                    or _const_expr(value) is True):
                 step["coe"] = True
 
         for line in rest.splitlines():
@@ -4056,6 +4178,7 @@ def check_community_files(root: Path, report: Report):
                              "defaults": False,
                              "runs_on_block": False,
                              "coe": False, "step_list": [],
+                             "env_collect": False,
                              "matrix_empty": False,
                              "strategy_indent": None,
                              "matrix_indent": None,
@@ -4212,6 +4335,14 @@ def check_community_files(root: Path, report: Report):
                                         flow.group(1)
                                         .split(",")
                                         if item.strip()]
+            if re.match(
+                    r"\s*PYTEST_ADDOPTS\s*:\s*.*"
+                    r"(?:--collect-only|--co|--setup-plan)",
+                    line):
+                if in_steps and job["step_list"]:
+                    job["step_list"][-1]["env_collect"] = True
+                elif not in_steps:
+                    job["env_collect"] = True
             if indent == key_indent:
                 in_steps = False
                 job["defaults"] = bool(re.match(
@@ -4223,10 +4354,9 @@ def check_community_files(root: Path, report: Report):
                     job["steps"] = True
                     in_steps = True
                     step_indent = indent
-                elif re.match(
-                        r"\s*if\s*:\s*(?:false|0|"
-                        r"\$\{\{\s*(?:false|0)\s*\}\})"
-                        r"\s*(?:#.*)?$", line):
+                elif (job_if := re.match(
+                        r"\s*if\s*:\s*(.+?)\s*(?:#.*)?$",
+                        line)) and _if_never(job_if.group(1)):
                     job["off"] = True
                 elif re.match(
                         r"\s*steps\s*:\s*\[\s*[^\]\s]",
@@ -4236,7 +4366,8 @@ def check_community_files(root: Path, report: Report):
                     # [{run: pytest}] / [{uses: ...}].
                     step = {"off": False, "coe": False,
                             "uses": None, "run": [],
-                            "shell": None}
+                            "shell": None,
+                            "env_collect": False}
                     for run in re.findall(
                             r"run\s*:\s*['\"]([^'\"]*)"
                             r"['\"]", line):
@@ -4247,7 +4378,7 @@ def check_community_files(root: Path, report: Report):
                         if not _is_setup_use(use):
                             step["uses"] = use
                     if re.search(
-                            r"continue-on-error\s*:\s*['\"]?(?:true|yes|on|\$\{\{\s*true\s*\}\})",
+                            r"continue-on-error\s*:\s*['\"]?(?:true|yes|on|\$\{\{\s*(?:true|!false|1\s*==\s*1)\s*\}\})",
                             line):
                         step["coe"] = True
                     job["step_list"].append(step)
@@ -4270,9 +4401,13 @@ def check_community_files(root: Path, report: Report):
                         job["runs_on"] = True
                     else:
                         job["runs_on_block"] = True
-                if re.match(
-                        r"\s*continue-on-error\s*:\s*['\"]?(?:true|yes|on|\$\{\{\s*true\s*\}\})"
-                        r"['\"]?\s*(?:#.*)?$", line):
+                coe = re.match(
+                    r"\s*continue-on-error\s*:\s*(.+?)"
+                    r"\s*(?:#.*)?$", line)
+                if coe and (coe.group(1).strip("\"'").lower()
+                            in ("true", "yes", "on")
+                            or _const_expr(coe.group(1))
+                            is True):
                     job["coe"] = True
                 uses = re.match(
                     r"\s*uses\s*:\s*(\S+)", line)
@@ -4317,7 +4452,8 @@ def check_community_files(root: Path, report: Report):
                     job["steps"] = True
                     step = {"off": False, "coe": False,
                             "uses": None, "run": [],
-                            "shell": None}
+                            "shell": None,
+                            "env_collect": False}
                     job["step_list"].append(step)
                     _step_key(step, item.group(1))
                     if step.pop("run_block", False):
@@ -4333,6 +4469,36 @@ def check_community_files(root: Path, report: Report):
             if step["off"] or step["coe"]:
                 return False
             if step["uses"] and \
+                    step["uses"].startswith("./"):
+                # A local composite action whose steps
+                # only echo is the same theatre with the
+                # echo one file away; a missing action
+                # fails the step red and keeps the count,
+                # as does a node/docker action.
+                action_dir = root / step["uses"][2:]
+                for name in ("action.yml", "action.yaml"):
+                    action = action_dir / name
+                    if action.is_file() and _inside(
+                            root, action):
+                        body = _read(action)
+                        if re.search(
+                                r"(?m)^\s*using\s*:\s*"
+                                r"['\"]?composite", body):
+                            runs = re.findall(
+                                r"(?m)^\s*-?\s*run\s*:\s*"
+                                r"(.+?)\s*$", body)
+                            uses = re.findall(
+                                r"(?m)^\s*-?\s*uses\s*:\s*"
+                                r"(\S+)", body)
+                            return any(
+                                _script_can_fail(
+                                    run.strip("\"'"), root)
+                                for run in runs) or any(
+                                    not _is_setup_use(use)
+                                    for use in uses)
+                        break
+                return True
+            if step["uses"] and \
                     not _is_setup_use(step["uses"]):
                 return True
             # "pytest || true" and "! pytest" are CI
@@ -4344,6 +4510,12 @@ def check_community_files(root: Path, report: Report):
             if not runs:
                 return False
             script = "\n".join(step["run"])
+            if workflow_env_collect or job.get(
+                    "env_collect") or step.get(
+                    "env_collect"):
+                script = re.sub(
+                    r"\bpytest\b", "pytest --collect-only",
+                    script)
             if not errexit:
                 script = "set +e\n" + script
             return _script_can_fail(
@@ -4387,7 +4559,10 @@ def check_community_files(root: Path, report: Report):
             if uses.startswith("./"):
                 target = root / uses[2:].split("@")[0]
                 return target.is_file() \
-                    and _inside(root, target)
+                    and _inside(root, target) \
+                    and depth < 3 \
+                    and _has_jobs(target, reusable=True,
+                                  depth=depth + 1)
             return True
         # A needs naming no job in the workflow (or a
         # needs cycle) is rejected by GitHub outright:

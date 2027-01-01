@@ -55,7 +55,6 @@ LICENCE_MARKERS = {
     "CC0": "CC0 1.0 Universal",
     "Boost": "Boost Software License",
     "EUPL": "European Union Public Licence",
-    "EUPL (license spelling)": "European Union Public License",
     "CDDL": "COMMON DEVELOPMENT AND DISTRIBUTION LICENSE",
     "Artistic": "The Artistic License",
     # Zlib/WTFPL/CC-BY/GFDL/MS-PL/OFL/UPL and the
@@ -113,7 +112,13 @@ def _licence_recognised(text):
     # "<!-- MIT License -->" over a proprietary text read
     # as MIT and passed every licence check.
     text = _strip_html_comments(text)
-    lowered = text.lower()
+    # The British spelling is the same licence name: a
+    # LICENSE carrying "MIT Licence", "Apache Licence
+    # 2.0" or "GNU General Public Licence" read as
+    # unrecognised beside its License twin. Fold both
+    # the text and the markers (the EUPL marker is
+    # spelled Licence) to one spelling.
+    lowered = text.lower().replace("licence", "license")
     # A marker named only to deny it is not the licence:
     # "This is NOT the MIT License. All rights reserved"
     # and "Formerly released under the MIT License; now
@@ -132,6 +137,10 @@ def _licence_recognised(text):
             before = lowered[max(
                 lowered.rfind(mark, 0, index)
                 for mark in (".", ";", "\n", ",")) + 1:index]
+            # A "but" ends the denied clause too: "Not MIT
+            # License but Apache License" read as neither,
+            # because the negation reached across it.
+            before = re.split(r"\bbut\b", before)[-1]
             after = lowered[index + len(marker):]
             after = after[:min(
                 (after.find(mark) for mark in (".", ";", "\n")
@@ -148,7 +157,8 @@ def _licence_recognised(text):
             start = index + len(marker)
 
     names = [name for name, marker in LICENCE_MARKERS.items()
-             if _marker_counts(marker.lower())]
+             if _marker_counts(
+                 marker.lower().replace("licence", "license"))]
     # A parenthesised expression ("(MIT OR Apache-2.0)")
     # is the same identifier statement.
     match = re.search(

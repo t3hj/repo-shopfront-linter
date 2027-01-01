@@ -132,10 +132,30 @@ def _licence_recognised(text):
         # declared Apache-2.0 read as a mismatch.
         rest = lowered[match.end():].splitlines()[0] \
             if lowered[match.end():] else ""
-        for extra in re.findall(r"[a-z0-9.+-]+", rest):
+        tokens = re.findall(r"[a-z0-9.+-]+", rest)
+        unknown = False
+        skip_next = False
+        for extra in tokens:
+            if skip_next:
+                # A WITH exception id is part of the
+                # licence it follows, not a second grant.
+                skip_next = False
+                continue
+            if extra == "with":
+                skip_next = True
+                continue
+            if extra in ("or", "and"):
+                continue
             extra = re.sub(r"-(?:only|or-later)$", "", extra)
             if extra in _SPDX_IDS:
                 names.append("SPDX " + extra)
+            else:
+                unknown = True
+        if unknown:
+            # Half the expression names terms this reader
+            # cannot see; the known half alone is not the
+            # licence.
+            return []
     # A LICENSE carrying only its identifier ("MIT",
     # "License: Apache-2.0") is the same statement with
     # no prefix; whole-file only, so prose stays prose.
@@ -1125,7 +1145,7 @@ def _unsafe_link_reason(target: str):
                            "googlechrome:", "firefox:", "edge:",
                            "ms-edge:", "devtools:",
                            "livescript:", "mocha:", "feed:",
-                           "onenote:")):
+                           "jscript:", "onenote:")):
         return "a script or local-file scheme"
     # Every ms-* scheme opens a Windows app or setting
     # (ms-teams:, ms-windows-store:, ms-photos:,
@@ -1367,7 +1387,8 @@ def _unsafe_link_reason(target: str):
                 "buff.ly", "is.gd", "v.gd", "tiny.cc",
                 "shorturl.at", "rebrand.ly", "bl.ink",
                 "s.id", "short.io", "x.co", "qr.ae",
-                "lnkd.in", "dlvr.it", "ift.tt"):
+                "lnkd.in", "dlvr.it", "ift.tt", "trib.al",
+                "su.pr", "shorte.st", "ouo.io", "bc.vc"):
         return "a link shortener that hides its destination"
     credential_text = unquote(
         "?" + parts.query + "#" + parts.fragment
@@ -1624,6 +1645,12 @@ def _unsafe_link_reason(target: str):
             r"\.rancher/cli2\.json|"
             r"\.config/helm/registry/config\.json|"
             r"cookies|local state|"
+            # A Cloudflare .dev.vars, a Flask .flaskenv,
+            # Android signing properties and the git
+            # credential store publish beside .env.
+            r"\.dev\.vars(?:\.[\w-]+)?|\.flaskenv|"
+            r"(?:key|signing|keystore)\.properties|"
+            r"\.config/git/credentials|"
             r"[^/]+\.(?:pst|ost|mbox))"
             # A trailing slash, a matrix parameter or a
             # NUL suffix is the same file to the server
@@ -1912,7 +1939,18 @@ def check_licence(root: Path, report: Report, today: date,
                 r"distribute|modify)\b|"
                 r"\b(?:use|copying|distribution) "
                 r"(?:is )?(?:strictly )?"
-                r"(?:prohibited|forbidden)\b",
+                r"(?:prohibited|forbidden)\b|"
+                # "MIT License ... This software is not
+                # open source. You must obtain written
+                # permission before any use" read as
+                # plain MIT beside the forms above.
+                r"\bnot open[ -]source\b|"
+                r"\bmust obtain (?:prior )?written "
+                r"permission\b|"
+                r"\bwritten permission is required\b|"
+                r"\bpermission (?:is )?required before "
+                r"(?:any )?use\b|"
+                r"\bmay not be used without\b",
                 _strip_html_comments(text)):
         report.add(
             "licence.mismatch", "warning",
@@ -2036,7 +2074,12 @@ def check_licence(root: Path, report: Report, today: date,
         # a contradicting badge beside it.
         badge = re.search(
             r"(?i)(?:img\.shields\.io/badge/licen[cs]e-"
-            r"|badgen\.net/badge/licen[cs]e/)"
+            r"|badgen\.net/badge/licen[cs]e/"
+            # The /static/v1 spelling is the same claim:
+            # label=license&message=MIT over a GPL file
+            # scored as agreeing.
+            r"|img\.shields\.io/static/v1\?[^)\s]*"
+            r"label=licen[cs]e[^)\s]*message=)"
             r"(mit|apache|gpl|lgpl|agpl|bsd|isc|"
             r"unlicense|mpl|cc0|zlib)\b",
             _strip_html_comments(readme_text))
@@ -2794,7 +2837,8 @@ def check_badges(readme_text: str, report: Report, metadata: dict,
                 or re.match(
                     r"/github/(?:stars|forks|watchers|issues|"
                     r"pulls|license|downloads|last-commit|"
-                    r"repo-size|release|v/release|"
+                    r"repo-size|release|v/release|contributors|"
+                    r"commit-activity|v/tag|"
                     r"languages/top)/([\w.-]+/[\w.-]+?)"
                     r"(?:\.svg)?(?:[/?#]|$)", path, re.I))
         elif host == "codecov.io":
@@ -2838,8 +2882,13 @@ def check_badges(readme_text: str, report: Report, metadata: dict,
                 r"/api/badges/([\w.-]+/[\w.-]+)/status\.svg",
                 path, re.I)
         elif host == "badgen.net":
+            # A badgen metric badge names its repository
+            # like the checks badge: stars/license/release
+            # for another repo passed in silence.
             match = re.match(
-                r"/github/checks/([\w.-]+/[\w.-]+?)"
+                r"/github/(?:checks|stars|forks|watchers|"
+                r"license|release|issues|pulls|"
+                r"contributors)/([\w.-]+/[\w.-]+?)"
                 r"(?:\.svg)?(?:[/?#]|$)", path, re.I)
         elif host == "coveralls.io":
             match = re.match(
@@ -3002,14 +3051,16 @@ def check_badges(readme_text: str, report: Report, metadata: dict,
                 "pull requests", "prs", "test results",
                 "test result", "build status", "ci status",
                 "test status", "coverage status",
-                "code coverage", "unit tests"}
+                "code coverage", "unit tests", "status",
+                "health", "quality"}
             result = re.fullmatch(
                 r"passing|passed|failing|failed|success|"
                 r"successful|green|ok|\d+(?:\.\d+)?\s*%|"
                 r"\d+(?:\.\d+)?[km]?(?:\+|/month|/day)?|"
                 r"\d+/\d+|\u2713|\u2714|"
                 r"(?:all|\d+)\s+(?:passing|passed|tests?|"
-                r"checks?)", message)
+                r"checks?)|\d+(?:\.\d+)?\s*%\s*"
+                r"(?:passing|passed)|[a-f][+-]?", message)
             # The claim can sit in the label with only a
             # colour behind it: coverage_100%-brightgreen
             # is a two-segment badge whose message is the

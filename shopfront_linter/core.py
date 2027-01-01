@@ -1085,7 +1085,14 @@ def check_readme(root: Path, report: Report, today: date):
         r"|\$ANSIBLE_VAULT;[0-9.]+;AES256\b"
         r"|\bENC\[AES256_GCM,data:[^\]]+\]"
         r"|\b(?:PrivateKey|PresharedKey)\s*=\s*"
-        r"[A-Za-z0-9+/]{42,44}={0,2}\b")
+        r"[A-Za-z0-9+/]{42,44}={0,2}\b"
+        # An extended private key is the whole wallet
+        # tree, under any of its script-type or coin
+        # prefixes; it scored as a tidy shopfront beside
+        # the bech32 keys above. The public twins
+        # (xpub, zpub) are watch-only and stay clean.
+        r"|\b(?:xprv|yprv|zprv|Yprv|Zprv|tprv|uprv|vprv"
+        r"|Ltpv|Mtpv|dgpv)[1-9A-HJ-NP-Za-km-z]{50,}\b")
     secrets_found = len([
         match for match in re.findall(secret_shapes, text)
         if not any(word in match.lower() for word in (

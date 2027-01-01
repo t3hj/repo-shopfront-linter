@@ -3072,5 +3072,75 @@ class TestRound68CiAndLicence(unittest.TestCase):
         self.assertIn("licence.mismatch", self.checks(report))
 
 
+class TestRound69StaticBadgesAndManualCi(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def _lint(self, mutate=None, readme=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp, readme=readme) \
+                if readme else make_repo(tmp)
+            if mutate:
+                mutate(root)
+            return lint(root, metadata=GOOD_META, today=TODAY)
+
+    def test_static_measured_badges_flag(self):
+        # Static tests/coverage/downloads badges and a
+        # static GPL licence badge over an MIT file all
+        # scored 99/100 beside a real CI badge.
+        report = self._lint(readme=GOOD_README + (
+            "\n![tests](https://img.shields.io/badge/"
+            "tests-passing-brightgreen)\n"
+            "![coverage](https://img.shields.io/badge/"
+            "coverage-100%25-brightgreen)\n"
+            "![downloads](https://badgen.net/badge/"
+            "downloads/1M/blue)\n"))
+        self.assertIn("badges.ci", self.checks(report))
+        report = self._lint(readme=GOOD_README + (
+            "\n![licence](https://img.shields.io/badge/"
+            "license-GPL--3.0-blue)\n"))
+        self.assertIn("licence.mismatch", self.checks(report))
+        report = self._lint(readme=GOOD_README + (
+            "\n![python](https://img.shields.io/badge/"
+            "python-3.12-blue)\n"
+            "![licence](https://img.shields.io/badge/"
+            "license-MIT-blue)\n"))
+        self.assertNotIn("badges.ci", self.checks(report))
+        self.assertNotIn("licence.mismatch",
+                         self.checks(report))
+
+    def test_manual_only_and_collect_only_ci_is_not_ci(self):
+        def workflow(trigger, script="pytest"):
+            return lambda root: (
+                root / ".github/workflows/ci.yml").write_text(
+                "name: CI\non: " + trigger + "\njobs:\n"
+                "  test:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: " + script + "\n")
+
+        for trigger, script in (
+                ("workflow_dispatch", "pytest"),
+                ("schedule", "pytest"),
+                ("[workflow_dispatch, schedule]", "pytest"),
+                ("[push]", "pytest --collect-only"),
+                ("[push]", "python -m pytest --co -q")):
+            report = self._lint(workflow(trigger, script))
+            self.assertIn("community.ci", self.checks(report),
+                          trigger + " " + script)
+        for trigger, script in (
+                ("[push, workflow_dispatch]", "pytest"),
+                ("[push]", "pytest --collect-only; pytest")):
+            report = self._lint(workflow(trigger, script))
+            self.assertNotIn("community.ci",
+                             self.checks(report),
+                             trigger + " " + script)
+        # Block form of the manual-only trigger.
+        report = self._lint(lambda root: (
+            root / ".github/workflows/ci.yml").write_text(
+            "name: CI\non:\n  workflow_dispatch:\njobs:\n"
+            "  test:\n    runs-on: ubuntu-latest\n"
+            "    steps:\n      - run: pytest\n"))
+        self.assertIn("community.ci", self.checks(report))
+
+
 if __name__ == "__main__":
     unittest.main()

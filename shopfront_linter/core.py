@@ -1100,7 +1100,12 @@ def _unsafe_link_reason(target: str):
                          parts.path) \
             or host in ("webhook.site", "requestbin.com",
                         "requestbin.net", "pipedream.net",
-                        "beeceptor.com") \
+                        "beeceptor.com",
+                        # Mocky, ptsv2 and webhook-test are
+                        # the same request-catcher endpoints.
+                        "mocky.io", "ptsv2.com",
+                        "webhook-test.com") \
+            or host.endswith(".mocky.io") \
             or host.endswith((".pipedream.net", ".ngrok.io",
                               ".ngrok-free.app",
                               ".trycloudflare.com",
@@ -1147,7 +1152,14 @@ def _unsafe_link_reason(target: str):
                               ".ts.net", ".app.github.dev",
                               ".githubpreview.dev",
                               ".gitpod.io", ".replit.dev",
-                              ".repl.co")):
+                              ".repl.co",
+                              # Inlets, Expose's shared domain,
+                              # Pinggy's .net and a CodeSandbox
+                              # preview are the same borrowed
+                              # hostname beside ngrok's.
+                              ".inlets.dev",
+                              ".sharedwithexpose.com",
+                              ".pinggy.net", ".csb.app")):
         # Teams and Telegram webhook/bot URLs are posting
         # credentials in path form, like Slack/Discord.
         return "embedded credentials"
@@ -1327,6 +1339,41 @@ def _unsafe_link_reason(target: str):
             r"[^/]+\.mobileprovision|"
             r"(?:production|prod|app|main|users?|accounts?|"
             r"customers?)[^/]*\.(?:db|sqlite3?)|"
+            # The same stores under their other names: a
+            # suffixed env file (prod.env), Google's
+            # client_secret JSON, token/mnemonic/seed/
+            # backup-code text files, a password-manager
+            # CSV export, cookies/session JSON, Terraform
+            # state/tfvars under any name, an age key list,
+            # an SSH host key, a WireGuard config (private
+            # key inside), a production-shaped SQL dump, a
+            # Redis AOF, a site-backup archive, ASP.NET
+            # production settings, Rails' database.yml,
+            # an Ethereum UTC-- keystore and
+            # a bare .keystore/.secrets/.api-key file all
+            # published beside credentials.json. The
+            # .env.example template and a schema/seed .sql
+            # stay clean via the end anchor and name gates.
+            r"[^/]+\.env|client[-_]?secret[^/]*\.json|"
+            r"[\w-]*token\.txt|(?:bearer|jwt|session)\.txt|"
+            r"(?:mnemonic|seed|backup[-_]?codes?|"
+            r"recovery[-_]?codes?)\.txt|"
+            r"passwords?\.(?:csv|xlsx)|"
+            r"(?:lastpass|dashlane|nordpass)[^/]*\.csv|"
+            r"(?:keeper|enpass)[^/]*\.json|"
+            r"cookies\.json|session\.json|"
+            r"[^/]+\.tfstate(?:\.backup)?|[^/]+\.tfvars|"
+            r"age[-_]?keys\.txt|ssh_host_\w+_key|"
+            r"(?:wireguard|wg\d*|wg-[^/]*)\.conf|"
+            r"(?:prod|production|users?|accounts?|"
+            r"customers?)[^/]*\.sql|appendonly\.aof|"
+            r"mongodump[^/]*|"
+            r"[^/]*[-_]backup\.(?:zip|7z|tar(?:\.gz)?)|"
+            r"appsettings\.(?:production|staging)[^/]*"
+            r"\.json|database\.yml|"
+            r"aws[-_]?credentials|utc--[^/]+|"
+            r"\.keystore|\.secrets|\.api[-_]?key|"
+            r"oauth2?\.json|"
             r"(?:shadow|passwd)"
             r"(?:\.(?:bak|backup|old|save|orig))?)"
             # A trailing slash, a matrix parameter or a
@@ -1873,7 +1920,8 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                        "Remove the credential from the URL.")
         elif host in ("webhook.site", "requestbin.com",
                       "requestbin.net", "pipedream.net",
-                      "beeceptor.com",
+                      "beeceptor.com", "mocky.io",
+                      "ptsv2.com", "webhook-test.com",
                       "hooks.slack.com", "hooks.slack-gov.com",
                       "hooks.zapier.com", "maker.ifttt.com") \
                 or ((host in ("discord.com", "discordapp.com")
@@ -1912,7 +1960,9 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                      ".serveousercontent.com", ".ts.net",
                      ".app.github.dev", ".githubpreview.dev",
                      ".gitpod.io", ".replit.dev",
-                     ".repl.co")):
+                     ".repl.co", ".inlets.dev",
+                     ".sharedwithexpose.com", ".pinggy.net",
+                     ".csb.app", ".mocky.io")):
             # A tunnel or webhook-catcher homepage is a
             # borrowed hostname pointing at a laptop; the
             # README check already refuses both.
@@ -1959,6 +2009,14 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                        f"Homepage points at {host}, which visitors "
                        "cannot reach",
                        "Link the public https address.")
+        elif _unsafe_link_reason(homepage):
+            # A homepage pointing at a credential file
+            # (https://acme.dev/.env) publishes it in the
+            # sidebar exactly like the README link the
+            # unsafe-links check already refuses.
+            report.add("metadata.homepage", "warning",
+                       "Homepage URL carries embedded credentials",
+                       "Remove the credential from the URL.")
 
     version = project.get("version")
     if version and readme_text:
@@ -2056,7 +2114,11 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                 # Cirrus and SourceHut badges read as no
                 # build status, and a wrong-repository one
                 # passed in silence.
-                "api.cirrus-ci.com", "builds.sr.ht"}
+                "api.cirrus-ci.com", "builds.sr.ht",
+                # Codefresh, Buddy and Bitrise badges read
+                # as no build status beside AppVeyor's.
+                "g.codefresh.io", "app.buddy.works",
+                "app.bitrise.io"}
     has_ci = False
     for url in badges:
         # The host must be the badge service itself:
@@ -2144,9 +2206,22 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
             # wrong-repository claim is read from them.
             "dev.azure.com": (
                 r"/[\w.-]+/[\w.-]+/_apis/build/status/[^/]+"),
+            # The opaque project-id form is AppVeyor's
+            # commonest badge; only the github/owner/repo
+            # spelling counted, so a real build read as no
+            # build status. The id names no repository, so
+            # no wrong-repository claim is read from it.
             "ci.appveyor.com": (
-                r"/api/projects/status/github/"
-                r"[\w.-]+/[\w.-]+(?:[/?#]|$)"),
+                r"/api/projects/status/(?:github/"
+                r"[\w.-]+/[\w.-]+|[\w-]+)(?:[/?#]|$)"),
+            "g.codefresh.io": (
+                r"/api/badges/pipeline/[\w.-]+/[\w.-]+"
+                r"(?:[/?#]|$)"),
+            "app.buddy.works": (
+                r"/[\w.-]+/[\w.-]+/pipelines/pipeline/"
+                r"\d+/badge\.svg(?:[/?#]|$)"),
+            "app.bitrise.io": (
+                r"/app/[\w-]+/status\.svg(?:[/?#]|$)"),
             "badge.buildkite.com": r"/[\w.-]+\.svg(?:[/?#]|$)",
             "ci.codeberg.org": (
                 r"/api/badges/[\w.-]+/[\w.-]+/status\.svg"
@@ -2164,6 +2239,27 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
         }
         if host in ci_hosts and re.match(
                 ci_shapes[host], path, re.I):
+            has_ci = True
+        # Self-hosted CI badges carry the service's shape
+        # on the owner's host: a Drone/Woodpecker
+        # /api/badges/owner/repo/status.svg, a Gitea/
+        # Forgejo/Codeberg actions badge, a Jenkins
+        # buildStatus icon, a TeamCity statusIcon and a
+        # Semaphore project badge all read as no build
+        # status, and a wrong-repository Drone/forge one
+        # passed in silence.
+        if re.match(r"/api/badges/[\w.-]+/[\w.-]+/"
+                    r"status\.svg(?:[/?#]|$)", path, re.I) \
+                or re.match(
+                    r"/[\w.-]+/[\w.-]+/actions/workflows/"
+                    r"[^/]+/badge\.svg(?:[/?#]|$)", path, re.I) \
+                or re.match(r"/buildStatus/icon(?:[/?#]|$)",
+                            path, re.I) \
+                or re.search(r"/statusIcon(?:[/?#]|$)",
+                             path, re.I) \
+                or (host.endswith(".semaphoreci.com")
+                    and re.match(r"/badges/[\w.-]+\.svg"
+                                 r"(?:[/?#]|$)", path, re.I)):
             has_ci = True
         # Case is spelling in the path too: an uppercase
         # /ACTIONS/ or /GH/ counted as CI (the shape check
@@ -2257,6 +2353,28 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
             match = re.match(
                 r"/~([\w.-]+/[\w.-]+?)"
                 r"(?:\.svg|[/?#]|$)", path, re.I)
+        elif host == "g.codefresh.io":
+            match = re.match(
+                r"/api/badges/pipeline/([\w.-]+/[\w.-]+?)"
+                r"(?:[/?#]|$)", path, re.I)
+        elif host == "app.buddy.works":
+            match = re.match(
+                r"/([\w.-]+/[\w.-]+)/pipelines/pipeline/",
+                path, re.I)
+        elif re.match(r"/api/badges/[\w.-]+/[\w.-]+/"
+                      r"status\.svg", path, re.I):
+            # A self-hosted Drone/Woodpecker badge names
+            # its repository on any host.
+            match = re.match(
+                r"/api/badges/([\w.-]+/[\w.-]+)/status\.svg",
+                path, re.I)
+        elif host != "github.com" and re.match(
+                r"/[\w.-]+/[\w.-]+/actions/workflows/",
+                path, re.I):
+            # A Gitea/Forgejo/Codeberg actions badge names
+            # its repository the same way GitHub's does.
+            match = re.match(
+                r"/([\w.-]+/[\w.-]+)/actions", path, re.I)
         elif host == "snyk.io":
             # Not build status, but a badge naming another
             # repository is the same wrong-repository claim.
@@ -2398,6 +2516,20 @@ def check_community_files(root: Path, report: Report):
                  and _has_jobs(path)] \
         if workflow_dir.is_dir() else []
     if not workflows:
+        # Gitea/Forgejo Actions read the same workflow
+        # files from their own directories; a repo whose
+        # tests run there was told it had no CI.
+        for forge_dir in (root / ".gitea" / "workflows",
+                          root / ".forgejo" / "workflows"):
+            workflows = [
+                path for path in forge_dir.glob("*")
+                if path.is_file() and _inside(root, path)
+                and path.suffix.lower() in (".yml", ".yaml")
+                and _has_jobs(path)] \
+                if forge_dir.is_dir() else []
+            if workflows:
+                break
+    if not workflows:
         # The badge check reads GitLab, Azure, CircleCI,
         # AppVeyor, Buildkite and Woodpecker badges as CI,
         # but this check only knew GitHub Actions: a repo
@@ -2413,7 +2545,8 @@ def check_community_files(root: Path, report: Report):
                 and not line.strip().startswith(("#", "//"))]
             return any(
                 not re.match(
-                    r"(?i)(?:name|version|kind|type)\s*[:=]",
+                    r"(?i)(?:name|version|kind|type|"
+                    r"format_version|image)\s*[:=]",
                     line)
                 for line in lines)
 
@@ -2430,7 +2563,17 @@ def check_community_files(root: Path, report: Report):
             "Jenkinsfile", ".buildkite/pipeline.yml",
             ".buildkite/pipeline.yaml",
             ".woodpecker.yml", ".woodpecker.yaml",
-            ".drone.yml", ".drone.yaml")
+            ".drone.yml", ".drone.yaml",
+            # SourceHut, Cirrus, Codemagic, Semaphore,
+            # Bitrise and TeamCity configs are CI beside
+            # the GitLab/Azure forms; each read as no CI.
+            ".build.yml", ".build.yaml",
+            ".cirrus.yml", ".cirrus.yaml",
+            "codemagic.yaml", "codemagic.yml",
+            ".semaphore/semaphore.yml",
+            ".semaphore/semaphore.yaml",
+            "bitrise.yml", "bitrise.yaml",
+            ".teamcity/settings.kts")
         workflows = [
             candidate for name in ci_configs
             if (candidate := _first(root, [name])) is not None

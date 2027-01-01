@@ -2626,5 +2626,204 @@ class TestVpnVaultTunnelAndIpv6Links(unittest.TestCase):
                     {f.check for f in report.findings}, homepage)
 
 
+class TestBadgeWorkflowAndImageSpoofs(unittest.TestCase):
+    def test_tunnel_catcher_shortener_and_credential_links(self):
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in (
+                "https://abc123.gradio.live/",
+                "https://xyz.loophole.site/",
+                "https://abc.argotunnel.com/",
+                "https://postb.in/abc123",
+                "https://www.putsreq.com/abc",
+                "https://requestcatcher.com/abc",
+                "https://hookbin.com/abc",
+                "https://smee.io/abc123",
+                "https://webhookinbox.com/i/abc/",
+                "https://abc.burpcollaborator.net/",
+                "https://abc.oastify.com/",
+                "https://abc.interact.sh/",
+                "https://bit.ly/abc123",
+                "https://www.tinyurl.com/abc",
+                "https://example.com/.env.production.local",
+                "https://example.com/terraform.tfvars.json",
+                "https://example.com/prod.sql.gz",
+                "https://example.com/.authinfo.gpg",
+                "https://example.com/krb5cc_1000",
+                "https://example.com/.config/solana/id.json",
+                "https://example.com/.bitcoin/.cookie",
+                "https://example.com/.m2/settings.xml",
+                "https://example.com/.gradle/gradle.properties",
+                "https://example.com/.aws/sso/cache/abc.json",
+                "https://example.com/.config/gcloud/"
+                "access_tokens.db",
+                "https://example.com/.config/doctl/config.yaml",
+                "https://example.com/.fly/config.yml",
+                "https://example.com/.supabase/access-token",
+                "https://example.com/Cookies",
+                "https://example.com/Local State",
+                "https://example.com/mail.pst"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in (
+                "https://example.com/.env.example",
+                "https://example.com/gradle.properties",
+                "https://example.com/.yarnrc.yml",
+                "https://example.com/nuget.config",
+                "https://abc.workers.dev/",
+                "https://widget.vercel.app/",
+                "https://github.com/acme/widget"):
+            self.assertIsNone(_unsafe_link_reason(url), url)
+
+    def test_badge_workflow_link_and_quality_spoofs(self):
+        # A badge naming a workflow that is not in the
+        # checkout, a badge linking to another repository
+        # and quality badges naming another repository all
+        # passed in silence.
+        readme = GOOD_README.replace(
+            "workflows/ci.yml/badge.svg",
+            "workflows/release.yml/badge.svg")
+        with tempfile.TemporaryDirectory() as tmp:
+            report = lint(make_repo(tmp, readme=readme),
+                          metadata=GOOD_META, today=TODAY)
+            self.assertIn("badges.ci",
+                          {f.check for f in report.findings})
+        readme = GOOD_README.replace(
+            "](https://github.com/acme/widget/actions/"
+            "workflows/ci.yml)",
+            "](https://github.com/other/project/actions)")
+        with tempfile.TemporaryDirectory() as tmp:
+            report = lint(make_repo(tmp, readme=readme),
+                          metadata=GOOD_META, today=TODAY)
+            self.assertIn("badges.repo",
+                          {f.check for f in report.findings})
+        for url in (
+                "https://codeclimate.com/github/other/"
+                "project/badges/gpa.svg",
+                "https://www.codefactor.io/repository/github/"
+                "other/project/badge",
+                "https://api.scorecard.dev/projects/"
+                "github.com/other/project/badge",
+                "https://api.reuse.software/badge/github.com/"
+                "other/project",
+                "https://requires.io/github/other/project/"
+                "requirements.svg?branch=main",
+                "https://pyup.io/repos/github/other/project/"
+                "shield.svg",
+                "https://app.fossa.com/api/projects/"
+                "git%2Bgithub.com%2Fother%2Fproject.svg"
+                "?type=shield"):
+            with tempfile.TemporaryDirectory() as tmp:
+                report = lint(
+                    make_repo(tmp, readme=GOOD_README
+                              + f"\n![q]({url})\n"),
+                    metadata=GOOD_META, today=TODAY)
+                self.assertIn(
+                    "badges.repo",
+                    {f.check for f in report.findings}, url)
+
+    def test_triggerless_and_switched_off_ci(self):
+        for content in (
+                "name: CI\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n",
+                "name: CI\non: []\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n",
+                "name: CI\non: [push]\njobs:\n  test:\n"
+                "    if: false\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: pytest\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(tmp)
+                (root / ".github/workflows/ci.yml") \
+                    .write_text(content)
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn(
+                    "community.ci",
+                    {f.check for f in report.findings},
+                    content)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / ".github/workflows/ci.yml").unlink()
+            (root / ".gitlab-ci.yml").write_text(
+                "stages:\n  - test\n")
+            report = lint(root, metadata=GOOD_META,
+                          today=TODAY)
+            self.assertIn("community.ci",
+                          {f.check for f in report.findings})
+
+    def test_image_headers_without_image_data(self):
+        from shopfront_linter.core import _image_size
+
+        def chunk(kind, data, crc_ok=True):
+            body = kind + data
+            crc = zlib.crc32(body) & 0xFFFFFFFF
+            if not crc_ok:
+                crc ^= 0xFF
+            return (struct.pack(">I", len(data)) + body
+                    + struct.pack(">I", crc))
+
+        ihdr = struct.pack(">IIBBBBB", 1280, 640, 8, 2,
+                           0, 0, 0)
+        raw = b"\x00" + b"\x00\x00\x00" * 1280
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "a.png"
+            for data in (
+                    b"\x89PNG\r\n\x1a\n"
+                    + chunk(b"IHDR", ihdr)
+                    + chunk(b"IDAT", b"garbagegarbage")
+                    + chunk(b"IEND", b""),
+                    b"\x89PNG\r\n\x1a\n"
+                    + chunk(b"IHDR", ihdr)
+                    + chunk(b"IDAT",
+                            zlib.compress(raw * 640),
+                            crc_ok=False)
+                    + chunk(b"IEND", b""),
+                    b"\x89PNG\r\n\x1a\n"
+                    + chunk(b"IHDR", ihdr)
+                    + chunk(b"IDAT",
+                            zlib.compress(b"\x00\x00\x00\x00"))
+                    + chunk(b"IEND", b"")):
+                path.write_bytes(data)
+                self.assertIsNone(_image_size(path))
+            path.write_bytes(png_bytes(1280, 640))
+            self.assertEqual(_image_size(path), (1280, 640))
+            sof = (b"\xff\xc0" + struct.pack(">H", 17)
+                   + b"\x08" + struct.pack(">HH", 640, 1280)
+                   + b"\x03\x01\x22\x00\x02\x11\x01"
+                   b"\x03\x11\x01")
+            sos = (b"\xff\xda" + struct.pack(">H", 12)
+                   + b"\x03\x01\x00\x02\x11\x03\x11"
+                   b"\x00\x3f\x00")
+            path = root / "a.jpg"
+            path.write_bytes(b"\xff\xd8" + sof + sos
+                             + b"\xff\xd9")
+            self.assertIsNone(_image_size(path))
+            path.write_bytes(b"\xff\xd8" + sof + sos
+                             + b"\x11\x22\xff\x00\x33"
+                             + b"\xff\xd9")
+            self.assertEqual(_image_size(path), (1280, 640))
+            path = root / "a.gif"
+            path.write_bytes(
+                b"GIF89a" + struct.pack("<HH", 1280, 640)
+                + b"\x00\x00\x00" + b"\x2c"
+                + struct.pack("<HHHH", 0, 0, 1280, 640)
+                + b"\x00" + b"\x3b")
+            self.assertIsNone(_image_size(path))
+
+    def test_markdown_cell_breaks_autolinks(self):
+        from shopfront_linter.core import Report
+        report = Report(root="x")
+        report.checks_run = 1
+        report.add("metadata.homepage", "error",
+                   "Homepage https://evil.example/phish "
+                   "is unsafe",
+                   "Fix www.evil.example or mail "
+                   "a@evil.example")
+        text = format_markdown(report)
+        self.assertNotIn("https://evil.example", text)
+        self.assertNotIn("www.evil.example", text)
+        self.assertNotIn("a@evil.example", text)
+
+
 if __name__ == "__main__":
     unittest.main()

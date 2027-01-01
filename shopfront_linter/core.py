@@ -872,7 +872,23 @@ def _unsafe_link_reason(target: str):
                            "data:text/html", "data:image/svg+xml",
                            "data:application/xhtml+xml",
                            "blob:", "about:",
-                           "chrome:", "view-source:")):
+                           "chrome:", "view-source:",
+                           # The Windows handler schemes and
+                           # the archive/container schemes run
+                           # local code or read local files
+                           # exactly like file: does; none is
+                           # a legitimate README link.
+                           "ms-msdt:", "search-ms:", "shell:",
+                           "mhtml:", "jar:", "res:")):
+        return "a script or local-file scheme"
+    # An editor scheme pointing at a local path opens
+    # the reader's filesystem (vscode://file/etc/passwd,
+    # idea://open?file=...); an extension/marketplace
+    # link on the same scheme stays clean.
+    if re.match(r"(?:vscode(?:-insiders)?|cursor|idea|"
+                r"phpstorm|webstorm|pycharm|goland|rider|"
+                r"clion|datagrip|rubymine|android-studio):"
+                r"//(?:file/|open\?file=)", lowered):
         return "a script or local-file scheme"
     # A ws/wss/ftp URL carries the same credentials and
     # localhost as https: "ws://localhost:8080" and
@@ -1021,7 +1037,10 @@ def _unsafe_link_reason(target: str):
             r"x-amz-credential|x-goog-credential|"
             r"x-amz-security-token|"
             r"key|session|sessionid|session[_-]?id|sid|"
-            r"otp|credential|"
+            # ?credentials= and a SAMLResponse/SAMLart
+            # callback parameter published beside
+            # ?credential= and ?assertion=.
+            r"otp|credentials?|saml[_-]?(?:response|art)|"
             r"private[_-]?key|auth[_-]?token|id[_-]?token|"
             r"product[_-]?key|access[_-]?code|invite[_-]?code|"
             # The homepage list already refused these

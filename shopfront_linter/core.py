@@ -10,7 +10,9 @@ from __future__ import annotations
 from html import unescape as _html_unescape
 import ipaddress
 import json
+import os
 import re
+import stat
 import struct
 import zlib
 from urllib.parse import unquote, urlsplit
@@ -493,10 +495,31 @@ def _is_private_ip(host: str) -> bool:
 
 
 def _read(path: Path) -> str:
+    # Regular files only, bounded: a FIFO named
+    # pyproject.toml (or linked from the README as a .md
+    # anchor target) blocked the lint forever on open, and
+    # a huge README was held whole in memory before any
+    # bounded regex ran. O_NONBLOCK plus the fstat check
+    # covers a swap between any earlier is_file test and
+    # this open. No shopfront file needs more than the cap
+    # to judge; past it the head is what is checked.
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        fd = os.open(path, os.O_RDONLY
+                     | getattr(os, "O_NONBLOCK", 0))
     except OSError:
         return ""
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return ""
+        with os.fdopen(fd, "rb") as handle:
+            fd = None
+            return handle.read(8_000_000).decode(
+                "utf-8", errors="replace")
+    except OSError:
+        return ""
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 def _inside(root: Path, path: Path) -> bool:
@@ -858,9 +881,7 @@ def _project_metadata(root: Path):
                 tomllib = None
             if tomllib is not None:
                 try:
-                    tomllib.loads(
-                        pyproject_path.read_text(
-                            encoding="utf-8"))
+                    tomllib.loads(_read(pyproject_path))
                 except (OSError, ValueError):
                     problems.append("pyproject.toml")
     pyproject = _read(pyproject_path) \

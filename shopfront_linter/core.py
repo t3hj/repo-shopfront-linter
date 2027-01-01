@@ -245,6 +245,12 @@ class Report:
     @property
     def score(self):
         """100 minus weighted findings, floored at 0. A guide, not a grade."""
+        # No check ran and nothing was found is not a clean
+        # 100: disabling every check that would have run
+        # scored a bare repository 100/100 and passed a
+        # --min-score gate on checks nobody performed.
+        if not self.checks_run and not self.findings:
+            return 0
         penalty = len(self.errors) * 15 + len(self.warnings) * 5
         penalty += len([f for f in self.findings if f.severity == "info"])
         return max(0, 100 - penalty)
@@ -2283,6 +2289,16 @@ def _by_severity(findings):
     return sorted(findings, key=lambda f: order[f.severity])
 
 
+def _no_findings_line(report: Report) -> str:
+    # "Looks tidy" is a claim about the repository; with
+    # checks disabled — or none run at all — it is a claim
+    # nobody checked.
+    if not report.checks_run:
+        return "No checks ran; nothing was verified."
+    if report.disabled:
+        return "No findings in the checks that ran."
+    return "No findings. Shopfront looks tidy."
+
 def format_text(report: Report) -> str:
     lines = [f"Shopfront score: {report.score}/100 "
              f"({len(report.errors)} error(s), {len(report.warnings)} warning(s), "
@@ -2294,10 +2310,11 @@ def format_text(report: Report) -> str:
         if finding.fix:
             lines.append(f"      fix: {_plain(finding.fix)}")
     if not report.findings:
-        lines.append("No findings. Shopfront looks tidy.")
+        lines.append(_no_findings_line(report))
     if report.disabled:
         lines.append(f"Disabled checks ({len(report.disabled)}): "
-                     + ", ".join(report.disabled))
+                     + ", ".join(_plain(name)
+                                 for name in report.disabled))
     return "\n".join(lines)
 
 
@@ -2323,8 +2340,9 @@ def format_markdown(report: Report) -> str:
             lines.append(f"| {f.severity} | `{f.check}` | "
                          f"{_cell(f.message)} | {_cell(f.fix)} |")
     else:
-        lines.append("No findings. Shopfront looks tidy.")
+        lines.append(_no_findings_line(report))
     if report.disabled:
         lines += ["", f"Disabled checks ({len(report.disabled)}): "
-                  + ", ".join(f"`{name}`" for name in report.disabled)]
+                  + ", ".join(f"`{_cell(name)}`"
+                              for name in report.disabled)]
     return "\n".join(lines)

@@ -2967,9 +2967,10 @@ class TestCiTheatre(unittest.TestCase):
 
 
 class TestLicenceSpoofs(unittest.TestCase):
-    def _licence_checks(self, licence):
+    def _licence_checks(self, licence, readme=GOOD_README):
         with tempfile.TemporaryDirectory() as tmp:
-            root = make_repo(tmp, licence=licence)
+            root = make_repo(tmp, licence=licence,
+                             readme=readme)
             report = lint(root, metadata=GOOD_META,
                           today=TODAY)
             return {f.check for f in report.findings}
@@ -2989,12 +2990,17 @@ class TestLicenceSpoofs(unittest.TestCase):
     def test_plain_and_noncommercial_licences_stay(self):
         self.assertNotIn("licence.mismatch",
                          self._licence_checks(MIT))
+        # The README must not claim MIT over it either:
+        # that claim mismatch is flagged in its own right.
         self.assertNotIn(
             "licence.mismatch",
             self._licence_checks(
                 "Creative Commons Attribution-"
                 "NonCommercial 4.0\nFor non-commercial "
-                "use only.\n"))
+                "use only.\n",
+                readme=GOOD_README.replace(
+                    "MIT licensed.",
+                    "See the licence file.")))
 
 
 class TestPlaceholderDescription(unittest.TestCase):

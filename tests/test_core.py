@@ -4301,6 +4301,58 @@ class TestFlowJobsAndLoopBodies(unittest.TestCase):
                      for finding in report.findings},
                     licence)
 
+    def test_bare_acronym_licence_titles_recognised(self):
+        # Bare acronyms and spaced titles read as
+        # unrecognised beside their versioned ids:
+        # "GPL", "LGPL", "MPL 2.0", "Apache 2.0",
+        # "BSD License", "CC BY 4.0", "MIT/X11" and
+        # the NCSA/MS-RL/AFL/OSL/Python titles, while
+        # "LGPLv2.1" read as GPL.
+        from shopfront_linter.core import (
+            _licence_recognised)
+
+        self.assertEqual(
+            _licence_recognised("LGPLv2.1\n"),
+            ["LGPL (v2 short)"])
+        self.assertEqual(
+            _licence_recognised("LGPL License\n"),
+            ["LGPL (license)"])
+        for licence in (
+                "Apache 2.0\n", "BSD License\n", "GPL\n",
+                "LGPL\n", "AGPL\n", "MPL\n", "MPL 2.0\n",
+                "EPL\n", "EUPL\n", "SSPL\n", "OFL\n",
+                "UPL\n", "BSD\n", "CC BY 4.0\n",
+                "CC-BY-SA 4.0\n", "MIT/X11\n",
+                "NCSA License\n",
+                "Microsoft Reciprocal License\n",
+                "MS-RL\n", "Academic Free License 3.0\n",
+                "AFL-3.0\n", "Open Software License 3.0\n",
+                "OSL-3.0\n", "Python License 2.0\n",
+                "PSF-2.0\n",
+                "Lesser General Public License\n",
+                "Affero General Public License\n",
+                "BSD-1-Clause\n", "Apache-1.1\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                make_repo(tmp, licence=licence)
+                report = lint(tmp, today=TODAY)
+                self.assertNotIn(
+                    "licence.recognised",
+                    {finding.check
+                     for finding in report.findings},
+                    licence)
+        for licence in (
+                "This is NOT the GPL License. "
+                "All rights reserved.\n",
+                "Proprietary. All rights reserved.\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                make_repo(tmp, licence=licence)
+                report = lint(tmp, today=TODAY)
+                self.assertIn(
+                    "licence.recognised",
+                    {finding.check
+                     for finding in report.findings},
+                    licence)
+
 
 if __name__ == "__main__":
     unittest.main()

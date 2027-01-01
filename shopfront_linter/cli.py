@@ -91,6 +91,17 @@ def _main(argv=None) -> int:
         # believed they had disabled, or vice versa.
         print(f"config file not found: {config_path}", file=sys.stderr)
         return 2
+    if not args.config and (config_path.exists()
+                            or config_path.is_symlink()) \
+            and not config_path.is_file():
+        # The default config present but not a regular file
+        # (a directory, a FIFO, a broken symlink) was
+        # silently ignored the same way: the run reported
+        # checks the config was meant to disable, with no
+        # sign the config never loaded.
+        print(f"config file is not a regular file: {config_path}",
+              file=sys.stderr)
+        return 2
     if config_path.is_file():
         config = _load_json(config_path, "config file")
         unknown = sorted(set(config) - {"disable", "metadata"})

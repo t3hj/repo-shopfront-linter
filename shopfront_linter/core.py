@@ -2796,8 +2796,13 @@ def check_community_files(root: Path, report: Report):
         # GitHub rejects a file with no "on:", and "on: []"
         # is the same empty promise. It passed as CI
         # present beside a badge showing no status.
+        # [ \t] not \s: \s* after the colon ate the
+        # newline and captured the first event ("push:")
+        # as the trigger value, so the block form was
+        # never read as a block at all.
         trigger = re.search(
-            r"""(?m)^["']?on["']?\s*:\s*(.*)$""", text)
+            r"""(?m)^["']?on["']?[ \t]*:[ \t]*(.*)$""",
+            text)
         if not trigger:
             return False
         value = trigger.group(1).strip()
@@ -2806,6 +2811,64 @@ def check_community_files(root: Path, report: Report):
         if not value:
             rest = text[trigger.end():]
             if not re.search(r"(?m)^[ \t]+\S", rest):
+                return False
+            # A trigger filtered to nothing never fires:
+            # branches-ignore/paths-ignore/tags-ignore of
+            # "**" (or an empty branches/tags/paths list)
+            # on every event counted as CI present beside
+            # a badge that never updates.
+            block = []
+            for line in rest.splitlines():
+                if line.strip() and not line[0].isspace():
+                    break
+                block.append(line)
+            events = []
+            event_indent = None
+            for line in block:
+                if not line.strip() \
+                        or line.lstrip().startswith("#"):
+                    continue
+                indent = len(line) - len(line.lstrip())
+                if event_indent is None:
+                    event_indent = indent
+                if indent == event_indent and re.match(
+                        r"\s*[\w-]+\s*:", line):
+                    events.append([line])
+                elif events:
+                    events[-1].append(line)
+            def _neutered(event_lines):
+                body = "\n".join(event_lines)
+                if re.search(
+                        r"(?m)^\s*(?:branches|tags|paths)"
+                        r"-ignore\s*:\s*\[[^\]]*"
+                        r"['\"]\*\*['\"]", body):
+                    return True
+                if re.search(
+                        r"(?m)^\s*(?:branches|tags|paths)"
+                        r"\s*:\s*\[\s*\]", body):
+                    return True
+                lines = event_lines
+                for i, line in enumerate(lines):
+                    if re.match(
+                            r"\s*(?:branches|tags|paths)"
+                            r"-ignore\s*:\s*(?:#.*)?$", line):
+                        indent = len(line) - len(
+                            line.lstrip())
+                        for follow in lines[i + 1:]:
+                            if not follow.strip():
+                                continue
+                            findent = len(follow) - len(
+                                follow.lstrip())
+                            if findent <= indent:
+                                break
+                            if re.match(
+                                    r"\s*-\s*['\"]\*\*"
+                                    r"['\"]\s*(?:#.*)?$",
+                                    follow):
+                                return True
+                return False
+            if not events or all(
+                    _neutered(event) for event in events):
                 return False
         # "jobs: {}" runs nothing, and a bare "jobs:" with no
         # job under it is the same empty promise. A flow
@@ -2822,8 +2885,13 @@ def check_community_files(root: Path, report: Report):
             return False
         # Every job switched off with "if: false" runs
         # nothing, however real the steps under it look.
+        # A job with neither steps nor uses is rejected by
+        # GitHub, steps: [] runs nothing, and a reusable
+        # workflow call to a local file that is not in the
+        # checkout is rejected too; each counted as CI.
         jobs = []
         job_indent = None
+        key_indent = None
         for line in rest.splitlines():
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
@@ -2834,13 +2902,54 @@ def check_community_files(root: Path, report: Report):
                 job_indent = indent
             if indent == job_indent and re.match(
                     r"\s*[\w-]+\s*:", line):
-                jobs.append(False)
-            elif jobs and indent > job_indent and re.match(
-                    r"\s*if\s*:\s*(?:false|"
-                    r"\$\{\{\s*false\s*\}\})\s*(?:#.*)?$",
-                    line):
-                jobs[-1] = True
-        return bool(jobs) and not all(jobs)
+                jobs.append({"off": False, "steps": False,
+                             "uses": None})
+                key_indent = None
+                continue
+            if not jobs or indent <= job_indent:
+                continue
+            if key_indent is None:
+                key_indent = indent
+            if indent == key_indent:
+                if jobs[-1]["steps"] == "pending" and \
+                        re.match(r"\s*-\s", line):
+                    jobs[-1]["steps"] = True
+                elif re.match(
+                        r"\s*if\s*:\s*(?:false|0|"
+                        r"\$\{\{\s*(?:false|0)\s*\}\})"
+                        r"\s*(?:#.*)?$", line):
+                    jobs[-1]["off"] = True
+                elif re.match(
+                        r"\s*steps\s*:\s*\[\s*[^\]\s]",
+                        line):
+                    jobs[-1]["steps"] = True
+                elif re.match(
+                        r"\s*steps\s*:\s*(?:#.*)?$", line):
+                    jobs[-1]["steps"] = "pending"
+                uses = re.match(
+                    r"\s*uses\s*:\s*(\S+)", line)
+                if uses:
+                    jobs[-1]["uses"] = uses.group(1).strip(
+                        "\"'")
+            elif jobs[-1]["steps"] == "pending" and \
+                    indent > key_indent and re.match(
+                        r"\s*-\s", line):
+                jobs[-1]["steps"] = True
+        def _runnable(job):
+            if job["off"]:
+                return False
+            if job["steps"] is True:
+                return True
+            uses = job["uses"]
+            if not uses:
+                return False
+            if uses.startswith("./"):
+                target = root / uses[2:].split("@")[0]
+                return target.is_file() \
+                    and _inside(root, target)
+            return True
+        return bool(jobs) and any(
+            _runnable(job) for job in jobs)
 
     workflows = [path for path in workflow_dir.glob("*")
                  if path.is_file() and _inside(root, path)

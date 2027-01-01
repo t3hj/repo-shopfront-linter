@@ -25,6 +25,7 @@ KNOWN_CHECKS = frozenset({
     "readme.install-name",
     "readme.example", "readme.licence", "readme.placeholder",
     "readme.image-alt", "readme.local-links",
+    "readme.secrets",
     "readme.unsafe-links", "stale.year",
     "stale.version-claim", "licence.exists", "licence.recognised",
     "licence.year", "licence.holder",
@@ -827,7 +828,57 @@ def check_readme(root: Path, report: Report, today: date):
     report.ran("readme.title", "readme.length", "readme.install",
                "readme.install-name",
                "readme.example", "readme.licence",
-               "readme.placeholder", "readme.image-alt")
+               "readme.placeholder", "readme.image-alt",
+               "readme.secrets")
+    # A credential pasted into the README publishes to
+    # every visitor and every clone: a ghp_ token, an
+    # AKIA key id, a private-key block and an
+    # API_KEY=... line in a fenced example all scored
+    # as a tidy shopfront, because only links carrying
+    # credentials were read. High-confidence shapes
+    # and labelled assignments only, placeholder
+    # values stay documentation, and the finding never
+    # quotes the secret back.
+    secret_shapes = (
+        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+        r"|\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_\-]{20,}\b"
+        r"|\bgithub_pat_[A-Za-z0-9_]{20,}\b"
+        r"|\bglpat-[A-Za-z0-9_\-]{16,}\b"
+        r"|\bxox[baprs]-[A-Za-z0-9\-]{10,}\b"
+        r"|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"
+        r"|\bAIza[A-Za-z0-9_\-]{20,}\b"
+        r"|\bsk-(?:proj-|ant-)?[A-Za-z0-9_\-]{20,}\b"
+        r"|\bnpm_[A-Za-z0-9]{20,}\b")
+    secrets_found = len([
+        match for match in re.findall(secret_shapes, text)
+        if not any(word in match.lower() for word in (
+            "example", "your", "placeholder"))])
+    for value in re.findall(
+            r"(?i)\b(?:api[_-]?key|client[_-]?secret|"
+            r"access[_-]?token|auth[_-]?token|password|"
+            r"passwd|secret|token)\s*[:=]\s*[\"']?"
+            r"([^\s\"'`<>]{8,})", text):
+        lowered = value.lower()
+        if re.fullmatch(secret_shapes, value):
+            continue  # already counted as a shape
+        if any(word in lowered for word in (
+                "example", "your", "changeme",
+                "placeholder", "dummy", "fake",
+                "sample", "redacted", "xxxx",
+                "process.env", "environ", "getenv",
+                "secrets.", "vars.", "${", "{{")):
+            continue
+        if any(char.isdigit() for char in value) or (
+                any(char.isupper() for char in value)
+                and any(char.islower() for char in value)):
+            secrets_found += 1
+    if secrets_found:
+        report.add(
+            "readme.secrets", "error",
+            f"README appears to publish a secret "
+            f"({secrets_found} found)",
+            "Remove it and rotate the credential; "
+            "deleting the line does not unpublish it.")
     # A heading inside a fenced code block renders as code,
     # not as the title: it counted, so a README whose only
     # "# Title" was a quoted example read as titled.
@@ -1764,11 +1815,28 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
         r"ldaps?|smtps?|sftp|ssh)://[^\s<>\"')]{1,2000}",
         text)
     unsafe = {}
+    unsafe_targets = set()
     for target in set(targets):
         reason = _unsafe_link_reason(target)
         if reason:
             unsafe.setdefault(reason, 0)
             unsafe[reason] += 1
+            unsafe_targets.add(target)
+    # Inline event handlers and srcdoc carry script
+    # exactly like a javascript: link: <svg onload=...>,
+    # <details ontoggle=...> and <iframe srcdoc=...>
+    # published in silence beside it. Quoted examples
+    # are already out of the prose this reads.
+    handlers = len(re.findall(
+        r"<[A-Za-z][^>]{0,2000}\s(?:on[a-z]+|srcdoc)"
+        r"\s*=", text, re.I))
+    if handlers:
+        report.add(
+            "readme.unsafe-links", "warning",
+            f"README carries inline event handlers or "
+            f"srcdoc ({handlers} found)",
+            "Remove the handler; script in a README is "
+            "stripped or unsafe wherever it renders.")
     for reason, count in sorted(unsafe.items()):
         report.add(
             "readme.unsafe-links", "warning",
@@ -1778,6 +1846,12 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     broken = []
     own_slugs = None
     for target in targets:
+        # An unsafe target is one finding, not two:
+        # "&#106;avascript:..." and ".git/config" were
+        # flagged unsafe and then again as a missing
+        # local file, double-charging the score.
+        if target in unsafe_targets:
+            continue
         # An in-page anchor can be checked from the checkout:
         # #no-such-heading is a link that goes nowhere, and it
         # was skipped with the external schemes.

@@ -75,7 +75,7 @@ drift, not a quality grade.
 | Area | Checks |
 |---|---|
 | README | Exists, H1 title, not thin, install/usage section, code example, licence mentioned, image alt text |
-| Links | Local README links and images (inline, reference-style and HTML) point at files that exist |
+| Links | Local README links and images (inline, reference-style and HTML) point at files that exist; no credential, script-scheme or local-address links, inline handlers, or secrets pasted into the README |
 | Placeholders | `TODO`, `TBD`, `lorem ipsum`, unfilled template text |
 | Licence | File present, standard licence text GitHub can detect, copyright year |
 | Metadata | Description length, 3–8 lowercase-hyphen topics, https homepage, project files that parse |

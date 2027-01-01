@@ -844,6 +844,10 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
     readme_text = re.sub(r"`[^`]*`", "", _prose(readme_text))
     badges = re.findall(r"!\[[^\]]*\]\((https?://[^)\s]+)",
                         readme_text, re.I)
+    # The angle-bracket form is the same badge; it was
+    # invisible to both badge checks.
+    badges += re.findall(r"!\[[^\]]*\]\(<(https?://[^>\s]+)>",
+                         readme_text, re.I)
     # An HTML <img> badge is the same badge; only the
     # Markdown form was read.
     badges += re.findall(
@@ -853,6 +857,15 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
     badges += re.findall(
         r"<img\b[^>]*\bsrc=(https?://[^\s>]+)",
         readme_text, re.I)
+    # A srcset-only badge renders the same image; each
+    # candidate URL is a badge a visitor loads.
+    for srcset in re.findall(
+            r"""<img\b[^>]*\bsrcset=["']([^"']+)["']""",
+            readme_text, re.I):
+        for candidate in srcset.split(","):
+            url = candidate.strip().split()
+            if url and re.match(r"https?://", url[0], re.I):
+                badges.append(url[0])
     # Reference-style badges render the same image:
     # ![CI][ci] with the URL in a definition below was
     # invisible to the wrong-repository check.
@@ -873,6 +886,11 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
     repo = re.sub(r"^(?:https?://)?(?:www\.)?github\.com/", "", repo,
                   flags=re.I)
     repo = re.sub(r"^git@github\.com:", "", repo, flags=re.I)
+    # ssh://git@github.com/owner/name is the same remote;
+    # unstripped, every own-repo badge flagged as wrong.
+    repo = re.sub(
+        r"^(?:ssh|git)://(?:git@)?github\.com/", "", repo,
+        flags=re.I)
     repo = repo.removesuffix(".git").strip("/")
     ci_hosts = {"github.com", "img.shields.io", "codecov.io",
                 "circleci.com", "dl.circleci.com",
@@ -913,7 +931,13 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                     r"languages/top)/([\w.-]+/[\w.-]+?)"
                     r"(?:\.svg)?(?:[/?#]|$)", path))
         elif host == "codecov.io":
-            match = re.match(r"/gh/([\w.-]+/[\w.-]+)/", path)
+            # The plain badge URL ends at the repo name
+            # (…/gh/owner/repo.svg): requiring a trailing
+            # slash missed the wrong-repository check on
+            # the commonest form.
+            match = re.match(
+                r"/gh/([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)",
+                path)
         elif host == "circleci.com":
             match = re.match(
                 r"/(?:gh|pipelines/github)/"

@@ -901,6 +901,11 @@ class TestBadgeHostsRound33(unittest.TestCase):
                 "badge.svg)",
                 "<img src=https://github.com/other/proj/"
                 "actions/badge.svg>",
+                "![CI](<https://github.com/other/proj/actions/"
+                "workflows/ci.yml/badge.svg>)",
+                '<img srcset="https://github.com/other/proj/'
+                'actions/workflows/ci.yml/badge.svg 1x">',
+                "![cov](https://codecov.io/gh/other/proj.svg)",
                 "![CI](https://img.shields.io/github/stars/"
                 "other/proj.svg)"):
             report = Report("x")
@@ -911,6 +916,15 @@ class TestBadgeHostsRound33(unittest.TestCase):
         check_badges(
             "![CI](https://img.shields.io/github/stars/"
             "me/proj.svg)", report, {"repo": "me/proj"})
+        self.assertNotIn("badges.repo",
+                         [f.check for f in report.findings])
+        # An ssh remote spelling is this repository, not a
+        # wrong-repository badge.
+        report = Report("x")
+        check_badges(
+            "![CI](https://github.com/me/proj/actions/"
+            "workflows/ci.yml/badge.svg)",
+            report, {"repo": "ssh://git@github.com/me/proj.git"})
         self.assertNotIn("badges.repo",
                          [f.check for f in report.findings])
 

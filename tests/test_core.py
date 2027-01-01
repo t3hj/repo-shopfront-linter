@@ -4224,5 +4224,40 @@ class TestFlowJobsAndLoopBodies(unittest.TestCase):
                      for finding in report.findings},
                     licence)
 
+    def test_british_licence_spelling_recognised(self):
+        # "MIT Licence" and its kin read as unrecognised
+        # beside their License twins, and "Not MIT License
+        # but Apache License" read as neither because the
+        # negation reached across the "but".
+        for licence in (
+                "MIT Licence\n",
+                "Apache Licence 2.0\n",
+                "GNU General Public Licence\n",
+                "Mozilla Public Licence 2.0\n",
+                "ISC Licence\n",
+                "European Union Public Licence\n",
+                "European Union Public License\n",
+                "Not MIT License but Apache License\n",
+                "Not MIT Licence but Apache Licence\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                make_repo(tmp, licence=licence)
+                report = lint(tmp, today=TODAY)
+                self.assertNotIn(
+                    "licence.recognised",
+                    {finding.check
+                     for finding in report.findings},
+                    licence)
+        # A denied British spelling is still denied.
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(
+                tmp,
+                licence="This is NOT the MIT Licence. "
+                        "All rights reserved.\n")
+            report = lint(tmp, today=TODAY)
+            self.assertIn(
+                "licence.recognised",
+                {finding.check
+                 for finding in report.findings})
+
 if __name__ == "__main__":
     unittest.main()

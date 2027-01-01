@@ -219,6 +219,54 @@ class LintTests(unittest.TestCase):
                           metadata=GOOD_META, today=TODAY)
             self.assertIn("stale.version-mismatch", self.checks(report))
 
+    def test_empty_idat_and_comment_gif_are_not_previews(self):
+        def chunk(kind, data):
+            body = kind + data
+            return struct.pack(">I", len(data)) + body + struct.pack(
+                ">I", zlib.crc32(body) & 0xFFFFFFFF)
+        ihdr = struct.pack(">IIBBBBB", 1280, 640, 8, 2, 0, 0, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / "docs" / "social-preview.png").write_bytes(
+                b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+                + chunk(b"IDAT", b"") + chunk(b"IEND", b""))
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertIn("social-preview.size", self.checks(report))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / "docs" / "social-preview.png").unlink()
+            # A comma inside a comment extension is not an
+            # image descriptor.
+            (root / "docs" / "social-preview.gif").write_bytes(
+                b"GIF89a" + struct.pack("<HH", 1280, 640)
+                + b"\x00\x00\x00"
+                + b"\x21\xfe\x0bhello,world\x00\x3b")
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertIn("social-preview.size", self.checks(report))
+
+    def test_indented_code_is_not_prose_and_is_an_example(self):
+        readme = ("# Widget\n\nInstall it. MIT licensed. "
+                  + "word " * 90
+                  + "\n\n    TODO example\n    [x](missing.md)\n"
+                  + "    run widget --go\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            report = lint(make_repo(tmp, readme=readme),
+                          metadata=GOOD_META, today=TODAY)
+            self.assertNotIn("readme.placeholder",
+                             self.checks(report))
+            self.assertNotIn("readme.local-links",
+                             self.checks(report))
+            self.assertNotIn("readme.example", self.checks(report))
+
+    def test_v_prefixed_project_version_matches_readme(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / "package.json").write_text(
+                '{"version": "v1.2.3"}')
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertNotIn("stale.version-mismatch",
+                             self.checks(report))
+
     def test_disabled_checks_are_dropped(self):
         with tempfile.TemporaryDirectory() as tmp:
             report = lint(make_repo(tmp, licence=None), today=TODAY,

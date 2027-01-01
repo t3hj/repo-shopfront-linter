@@ -168,17 +168,41 @@ def _prose(text: str) -> str:
     lines = []
     fence_char = None
     fence_len = 0
+    prev_blank = True
+    prev_indented_code = False
+    in_list = False
     for line in text.splitlines():
         match = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
         if fence_char is None:
             if match:
                 fence_char = match.group(1)[0]
                 fence_len = len(match.group(1))
+                prev_blank = False
+                prev_indented_code = False
                 continue
+            # An indented code block (four spaces after a
+            # blank line) renders as code exactly like a
+            # fence: a TODO or broken link quoted in one
+            # flagged a tidy README. Indented list content
+            # is prose and stays.
+            indented = line.startswith(("    ", "\t"))
+            if indented and line.strip() and not in_list \
+                    and (prev_blank or prev_indented_code):
+                prev_indented_code = True
+                prev_blank = False
+                continue
+            if re.match(r"^\s{0,3}(?:[-*+]|\d+[.)])\s", line):
+                in_list = True
+            elif line.startswith("#") or (
+                    prev_blank and line.strip() and not indented):
+                in_list = False
+            prev_blank = not line.strip()
+            prev_indented_code = False
             lines.append(line)
         elif match and match.group(1)[0] == fence_char \
                 and len(match.group(1)) >= fence_len:
             fence_char = None
+            prev_blank = False
     return "\n".join(lines)
 
 
@@ -256,7 +280,10 @@ def _png_size(path: Path):
                 kind = header[4:8]
                 if offset + 12 + length > file_size:
                     return None
-                if kind == b"IDAT":
+                if kind == b"IDAT" and length > 0:
+                    # An empty IDAT is no image data: IHDR,
+                    # a zero-length IDAT and IEND read as a
+                    # perfect preview and render as nothing.
                     seen_idat = True
                 elif kind == b"IEND":
                     return (width, height) if seen_idat else None
@@ -269,7 +296,8 @@ def _png_size(path: Path):
 def _jpeg_size(path: Path):
     """(width, height) from a JPEG start-of-frame marker, or None."""
     try:
-        data = path.read_bytes()
+        with path.open("rb") as handle:
+            data = handle.read(2_000_000)
     except OSError:
         return None
     if data[:2] != b"\xff\xd8":
@@ -304,15 +332,41 @@ def _jpeg_size(path: Path):
 def _gif_size(path: Path):
     """(width, height) from a GIF header with an image in it."""
     try:
-        data = path.read_bytes()
+        # Bounded read: a social preview over GitHub's 1 MB
+        # upload limit is already flagged, and reading a
+        # huge file whole to find its header is memory a
+        # lint should not spend.
+        with path.open("rb") as handle:
+            data = handle.read(2_000_000)
     except OSError:
         return None
     if len(data) < 14 or data[:6] not in (b"GIF87a", b"GIF89a"):
         return None
     width, height = struct.unpack("<HH", data[6:10])
-    if not width or not height or b"\x2c" not in data[13:]:
+    if not width or not height:
         return None
-    return (width, height)
+    # Walk the blocks: a comma byte inside a comment
+    # extension is not an image descriptor, and a header
+    # plus comment read as a perfect preview.
+    offset = 13
+    if data[10] & 0x80:  # global colour table
+        offset += 3 * (2 ** ((data[10] & 0x07) + 1))
+    while offset < len(data):
+        marker = data[offset]
+        if marker == 0x2C:  # image descriptor
+            return (width, height)
+        if marker == 0x3B:  # trailer before any image
+            return None
+        if marker != 0x21:  # not an extension either
+            return None
+        offset += 2  # extension introducer and label
+        while offset < len(data):
+            block = data[offset]
+            offset += 1
+            if block == 0:
+                break
+            offset += block
+    return None
 
 
 def _image_size(path: Path):
@@ -459,15 +513,30 @@ def check_readme(root: Path, report: Report, today: date):
     example_lines = []
     fence_char = None
     fence_len = 0
+    prev_blank = True
+    prev_indented_code = False
     for line in text.splitlines():
         match = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
         if fence_char is None:
             if match:
                 fence_char = match.group(1)[0]
                 fence_len = len(match.group(1))
+                prev_blank = False
+                prev_indented_code = False
+            elif line.startswith(("    ", "\t")) and line.strip() \
+                    and (prev_blank or prev_indented_code):
+                # An indented code block is the same example
+                # a fence holds.
+                example_lines.append(line.strip())
+                prev_indented_code = True
+                prev_blank = False
+            else:
+                prev_blank = not line.strip()
+                prev_indented_code = False
         elif match and match.group(1)[0] == fence_char \
                 and len(match.group(1)) >= fence_len:
             fence_char = None
+            prev_blank = False
         else:
             example_lines.append(line.strip())
     if not any(line and not line.startswith(("#", "//", "<!--"))
@@ -828,6 +897,11 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
     version = project.get("version")
     if version and readme_text:
         report.ran("stale.version-mismatch")
+        # "v1.2.3" in package.json is version 1.2.3: the
+        # prefix alone invented a mismatch against a README
+        # claiming the same release.
+        if re.fullmatch(r"v\d+\.\d+\.\d+", version):
+            version = version[1:]
         claimed = set(re.findall(r"\bv(\d+\.\d+\.\d+)\b", readme_text))
         if claimed and version not in claimed:
             report.add("stale.version-mismatch", "warning",

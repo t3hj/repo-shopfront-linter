@@ -1875,12 +1875,20 @@ def _plain(text) -> str:
     return " ".join(cleaned.split())
 
 
+def _by_severity(findings):
+    # Errors first, then warnings, then info (stable within a
+    # severity): check order buried the one ERROR that failed
+    # CI under INFO notes in the log and the job summary.
+    order = {name: i for i, name in enumerate(SEVERITIES)}
+    return sorted(findings, key=lambda f: order[f.severity])
+
+
 def format_text(report: Report) -> str:
     lines = [f"Shopfront score: {report.score}/100 "
              f"({len(report.errors)} error(s), {len(report.warnings)} warning(s), "
              f"{report.checks_run} checks)"]
     icons = {"error": "ERROR", "warning": "WARN ", "info": "INFO "}
-    for finding in report.findings:
+    for finding in _by_severity(report.findings):
         lines.append(f"{icons[finding.severity]} [{finding.check}] "
                      f"{_plain(finding.message)}")
         if finding.fix:
@@ -1911,7 +1919,7 @@ def format_markdown(report: Report) -> str:
              f"across {report.checks_run} checks.", ""]
     if report.findings:
         lines += ["| Severity | Check | Finding | Fix |", "|---|---|---|---|"]
-        for f in report.findings:
+        for f in _by_severity(report.findings):
             lines.append(f"| {f.severity} | `{f.check}` | "
                          f"{_cell(f.message)} | {_cell(f.fix)} |")
     else:

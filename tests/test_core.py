@@ -314,6 +314,25 @@ class LintTests(unittest.TestCase):
             self.assertIn("Repo shopfront:", text)
             self.assertIn("licence.exists", text)
 
+    def test_reports_list_errors_before_warnings_and_info(self):
+        # Check order buried the ERROR that failed CI under INFO
+        # notes; a reader scanning the log or job summary should
+        # meet the worst finding first.
+        with tempfile.TemporaryDirectory() as tmp:
+            report = lint(make_repo(tmp), today=TODAY)
+            report.findings.clear()
+            report.add("a.info", "info", "info first")
+            report.add("b.error", "error", "error second")
+            report.add("c.warn", "warning", "warn third")
+            text = format_text(report)
+            self.assertLess(text.index("ERROR"), text.index("WARN"))
+            self.assertLess(text.index("WARN"), text.index("INFO"))
+            markdown = format_markdown(report)
+            self.assertLess(markdown.index("| error"),
+                            markdown.index("| warning"))
+            self.assertLess(markdown.index("| warning"),
+                            markdown.index("| info"))
+
 
 class CliTests(unittest.TestCase):
     def test_cli_json_and_exit_codes(self):

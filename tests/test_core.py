@@ -4353,6 +4353,55 @@ class TestFlowJobsAndLoopBodies(unittest.TestCase):
                      for finding in report.findings},
                     licence)
 
+    def test_versioned_ids_and_source_available_titles(self):
+        # The versioned ids of licences already read by
+        # full text or bare acronym read as
+        # unrecognised: "SSPL-1.0", "Elastic-2.0",
+        # "BUSL-1.1" and "Hippocratic-2.1" beside
+        # "SSPL"/"Elastic License", and the short
+        # source-available titles beside them.
+        for licence in (
+                "SSPL-1.0\n", "Elastic-2.0\n",
+                "BUSL-1.1\n", "Hippocratic License\n",
+                "Hippocratic-2.1\n", "CC0\n", "CC0 1.0\n",
+                "ODbL-1.0\n", "Open Database License\n",
+                "Zope Public License\n", "ZPL-2.1\n",
+                "Apple Public Source License\n",
+                "APSL-2.0\n",
+                "LaTeX Project Public License\n",
+                "LPPL-1.3c\n",
+                "Cryptographic Autonomy License\n",
+                "CAL-1.0\n", "Functional Source License\n",
+                "FSL-1.1-MIT\n",
+                "Redis Source Available License\n",
+                "RSALv2\n",
+                "PolyForm Noncommercial License 1.0.0\n",
+                "OpenSSL License\n", "Expat License\n",
+                "PHP License 3.01\n", "Ruby License\n",
+                "IBM Public License\n", "FreeBSD License\n",
+                "SPDX-License-Identifier: SSPL-1.0\n",
+                "SPDX-License-Identifier: Elastic-2.0\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                make_repo(tmp, licence=licence)
+                report = lint(tmp, today=TODAY)
+                self.assertNotIn(
+                    "licence.recognised",
+                    {finding.check
+                     for finding in report.findings},
+                    licence)
+        for licence in (
+                "Not the Hippocratic License. "
+                "All rights reserved.\n",
+                "This is not the Open Database License.\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                make_repo(tmp, licence=licence)
+                report = lint(tmp, today=TODAY)
+                self.assertIn(
+                    "licence.recognised",
+                    {finding.check
+                     for finding in report.findings},
+                    licence)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2205,6 +2205,28 @@ class TestOfficeEditorAndIntranetLinks(unittest.TestCase):
                       lint(root, today=TODAY).findings]
             self.assertNotIn("metadata.project-files", checks)
 
+    def test_malformed_repo_and_surrogate_metadata_refused(self):
+        # A repo that is not owner/name was compared against
+        # badge targets as if it were one, and a lone
+        # surrogate crashed the report print. The URL/SSH
+        # spellings of a real repo still read as written.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text("# X\n")
+            for repo in ("noslash", "a/b/c", "me proj",
+                         "https://github.com/acme/widget/x"):
+                with self.assertRaises(ValueError):
+                    lint(root, metadata={"repo": repo},
+                         today=TODAY)
+            for repo in ("acme/widget",
+                         "https://github.com/acme/widget",
+                         "git@github.com:acme/widget.git"):
+                lint(root, metadata={"repo": repo},
+                     today=TODAY)
+            with self.assertRaises(ValueError):
+                lint(root, metadata={"topics": ["\ud800bad"]},
+                     today=TODAY)
+
 
 if __name__ == "__main__":
     unittest.main()

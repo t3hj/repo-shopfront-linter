@@ -56,7 +56,7 @@ LICENCE_MARKERS = {
     "Boost": "Boost Software License",
     "EUPL": "European Union Public Licence",
     "CDDL": "COMMON DEVELOPMENT AND DISTRIBUTION LICENSE",
-    "Artistic": "The Artistic License",
+    "Artistic": "Artistic License",
     # Zlib/WTFPL/CC-BY/GFDL/MS-PL/OFL/UPL and the
     # source-available texts read as unrecognised beside
     # MIT/Apache, so a correctly licensed repo was told
@@ -82,10 +82,26 @@ LICENCE_MARKERS = {
     # Short titles beside the full texts: a LICENSE
     # carrying only "BSD 3-Clause License", "The
     # Unlicense" or "WTFPL" read as unrecognised.
-    "BSD (3-clause title)": "BSD 3-Clause License",
-    "BSD (2-clause title)": "BSD 2-Clause License",
     "Unlicense (title)": "The Unlicense",
     "WTFPL (acronym)": "WTFPL",
+    # Short titles without the full text: a LICENSE
+    # carrying only "BSD 3-Clause", "X11 License",
+    # "GPLv3", "PSF License", "zlib/libpng license",
+    # "Creative Commons Zero", "BSD Zero Clause
+    # License" or "CDDL" read as unrecognised beside
+    # the long titles above.
+    "BSD (3-clause short)": "BSD 3-Clause",
+    "BSD (2-clause short)": "BSD 2-Clause",
+    "BSD (zero clause)": "BSD Zero Clause License",
+    "X11": "X11 License",
+    "GPL (v2 short)": "GPLv2",
+    "GPL (v3 short)": "GPLv3",
+    "LGPL (v3 short)": "LGPLv3",
+    "AGPL (v3 short)": "AGPLv3",
+    "PSF (short)": "PSF License",
+    "Zlib (libpng)": "zlib/libpng license",
+    "CC0 (zero)": "Creative Commons Zero",
+    "CDDL (acronym)": "CDDL",
 }
 
 # A short LICENSE carrying only its SPDX identifier is a
@@ -103,7 +119,7 @@ _SPDX_IDS = {
     # set did not carry; their full texts recognised.
     "blueoak-1.0.0", "gfdl-1.3", "gfdl-1.2",
     "cc-by-nc-4.0", "cc-by-nd-4.0", "cc-by-nc-sa-4.0",
-    "cc-by-nc-nd-4.0", "lgpl-2.0", "mpl-1.1",
+    "cc-by-nc-nd-4.0", "lgpl-2.0", "mpl-1.1", "x11",
 }
 
 
@@ -2115,7 +2131,7 @@ def check_licence(root: Path, report: Report, today: date,
             "PSF": {"python-2.0"},
             "Artistic": {"artistic-2.0"},
             "CDDL": {"cddl-1.0"}, "EUPL": {"eupl-1.2"},
-            "0BSD": {"0bsd"},
+            "0BSD": {"0bsd"}, "X11": {"x11"},
         }
         known = set()
         for name in recognised:

@@ -851,7 +851,27 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
         credential_text = unquote(
             "?" + parts.query + "#" + parts.fragment
             + ";" + parts.path)
-        if parts.username or parts.password or re.search(
+        # A host no browser can resolve is not a homepage:
+        # foo_bar.com, example..com and -bad-.com passed as
+        # public, as did ports 0 and 99999.
+        try:
+            port = parts.port
+        except ValueError:
+            port = -1
+        labels = host.split(".")
+        invalid_host = (
+            port == 0 or port == -1 or len(host) > 253
+            or (":" not in host and any(
+                not re.fullmatch(
+                    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",
+                    label)
+                for label in labels)))
+        if invalid_host:
+            report.add("metadata.homepage", "warning",
+                       f"Homepage host is not a valid public "
+                       f"host: {host}",
+                       "Use the public https address.")
+        elif parts.username or parts.password or re.search(
                 r"(?i)(?:^|[?&#;/])(?:api[_-]?key|access[_-]?token|"
                 r"refresh[_-]?token|client[_-]?secret|auth|token|"
                 # auth_token/passwd/session/code/key/sig and

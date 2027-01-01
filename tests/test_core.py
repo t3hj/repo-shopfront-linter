@@ -1015,6 +1015,28 @@ class TestCamelCredentialNames(unittest.TestCase):
                     [f.check for f in report.findings], key)
 
 
+class TestHomepageHostValidity(unittest.TestCase):
+    def test_invalid_hosts_and_ports_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            for homepage in ("https://foo_bar.com/",
+                             "https://example..com/",
+                             "https://-bad-.com/",
+                             "https://proj.dev:0/",
+                             "https://proj.dev:99999/"):
+                meta = dict(GOOD_META, homepage=homepage)
+                report = lint(root, metadata=meta, today=TODAY)
+                self.assertIn(
+                    "metadata.homepage",
+                    [f.check for f in report.findings], homepage)
+            meta = dict(GOOD_META,
+                        homepage="https://proj.dev:8443/x")
+            report = lint(root, metadata=meta, today=TODAY)
+            self.assertNotIn(
+                "metadata.homepage",
+                [f.check for f in report.findings])
+
+
 class TestLocalLinkFormsRound35(unittest.TestCase):
     def test_unquoted_srcset_poster_and_nested_links_checked(self):
         for link in ("<a href=docs/missing.md>x</a>",

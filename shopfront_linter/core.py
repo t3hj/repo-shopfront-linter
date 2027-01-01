@@ -861,7 +861,8 @@ def _unsafe_link_reason(target: str):
             or re.search(r"/bot\d+:[A-Za-z0-9_-]{8,}",
                          parts.path) \
             or host in ("webhook.site", "requestbin.com",
-                        "requestbin.net", "pipedream.net") \
+                        "requestbin.net", "pipedream.net",
+                        "beeceptor.com") \
             or host.endswith((".pipedream.net", ".ngrok.io",
                               ".ngrok-free.app",
                               ".trycloudflare.com",
@@ -870,7 +871,14 @@ def _unsafe_link_reason(target: str):
                               # pointing at a laptop.
                               ".serveo.net", ".loca.lt",
                               ".localtunnel.me",
-                              ".pagekite.me")):
+                              ".pagekite.me",
+                              # Dev tunnels, zrok, pinggy,
+                              # bore, expose and beeceptor
+                              # endpoints are the same.
+                              ".devtunnels.ms", ".zrok.io",
+                              ".pinggy.link", ".bore.pub",
+                              ".expose.sh",
+                              ".beeceptor.com")):
         # Teams and Telegram webhook/bot URLs are posting
         # credentials in path form, like Slack/Discord.
         return "embedded credentials"
@@ -942,7 +950,22 @@ def _unsafe_link_reason(target: str):
             r"id_(?:rsa|dsa|ecdsa|"
             r"ed25519)|[^/]+\.(?:pem|key|p12|pfx)|"
             r"credentials\.json|service[-_]?account[^/]*"
-            r"\.json)(?:$|[?#])", unquote(parts.path)):
+            # The other credential files publish the same
+            # way: .npmrc/.pypirc/auth.json/.htpasswd/.envrc
+            # carry registry and basic-auth secrets, a
+            # kubeconfig or .docker/config.json carries
+            # cluster/registry credentials, a wp-config
+            # backup copy beside the original, and a named
+            # database dump (backup.sql, db.sqlite3) beside
+            # credentials.json. A schema/migration .sql and
+            # id_rsa.pub stay clean.
+            r"\.json|\.npmrc|\.pypirc|auth\.json|"
+            r"\.htpasswd|\.envrc|kubeconfig|"
+            r"\.kube/config|\.docker/config\.json|"
+            r"wp-config\.php\.(?:bak|backup|old|save|swp|orig)|"
+            r"(?:backup|dump|database|db)[^/]*"
+            r"\.(?:sql|sqlite3?|dump)(?:\.gz)?)"
+            r"(?:$|[?#])", unquote(parts.path)):
         return "embedded credentials"
     if host in ("localhost", "localhost.localdomain") \
             or host.endswith((".localhost", ".local",
@@ -1436,12 +1459,16 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                        "Remove the credential from the URL.")
         elif host in ("webhook.site", "requestbin.com",
                       "requestbin.net", "pipedream.net",
+                      "beeceptor.com",
                       "hooks.slack.com", "hooks.zapier.com") \
                 or host.endswith(
                     (".pipedream.net", ".ngrok.io",
                      ".ngrok-free.app", ".trycloudflare.com",
                      ".serveo.net", ".loca.lt",
                      ".localtunnel.me", ".pagekite.me",
+                     ".devtunnels.ms", ".zrok.io",
+                     ".pinggy.link", ".bore.pub",
+                     ".expose.sh", ".beeceptor.com",
                      ".webhook.office.com")):
             # A tunnel or webhook-catcher homepage is a
             # borrowed hostname pointing at a laptop; the

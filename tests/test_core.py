@@ -1555,11 +1555,29 @@ class TestMoreUnsafeReadmeLinks(unittest.TestCase):
                     "https://example.org/?_token=x",
                     "https://example.org/?hmac=x",
                     "https://example.org/?ssh_key=x",
-                    "https://example.org/?PHPSESSID=x"):
+                    "https://example.org/?PHPSESSID=x",
+                    "https://abc123.devtunnels.ms/hook",
+                    "https://abc123.zrok.io/hook",
+                    "https://abc123.pinggy.link/hook",
+                    "https://abc123.bore.pub/hook",
+                    "https://abc123.expose.sh/hook",
+                    "https://abc123.free.beeceptor.com/hook",
+                    "https://example.org/.npmrc",
+                    "https://example.org/.pypirc",
+                    "https://example.org/auth.json",
+                    "https://example.org/.htpasswd",
+                    "https://example.org/.envrc",
+                    "https://example.org/kubeconfig",
+                    "https://example.org/.docker/config.json",
+                    "https://example.org/wp-config.php.bak",
+                    "https://example.org/backup.sql",
+                    "https://example.org/db.sqlite3"):
             self.assertIsNotNone(_unsafe_link_reason(url), url)
         for url in ("https://example.org/?key_id=1",
                     "https://example.org/?tokenizer=x",
-                    "https://example.org/login"):
+                    "https://example.org/login",
+                    "https://example.org/schema.sql",
+                    "https://example.org/id_rsa.pub"):
             self.assertIsNone(_unsafe_link_reason(url), url)
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(

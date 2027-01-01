@@ -2830,5 +2830,92 @@ class TestBadgeWorkflowAndImageSpoofs(unittest.TestCase):
         self.assertNotIn("a@evil.example", text)
 
 
+class TestSpacedAttrsNeuteredCiAndHomePaths(unittest.TestCase):
+    def _checks(self, readme=None, workflow=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(
+                tmp, readme=readme) if readme else make_repo(tmp)
+            if workflow is not None:
+                workflows = root / ".github" / "workflows"
+                for old in workflows.glob("*"):
+                    old.unlink()
+                (workflows / "ci.yml").write_text(workflow)
+            report = lint(root, metadata=GOOD_META,
+                          today=TODAY)
+            return {f.check for f in report.findings}
+
+    def test_spaced_attribute_is_read_data_attribute_is_not(self):
+        # src = "x" matched nothing; data-src= matched as
+        # src, counting a lazy-load placeholder as the
+        # loaded image and as a CI badge.
+        base = "# Widget\n\nInstall usage licence MIT.\n\n"
+        self.assertIn("readme.local-links", self._checks(
+            base + '<img src = "missing.png" alt="x">\n'))
+        self.assertNotIn("readme.local-links", self._checks(
+            base + '<img data-src="missing.png" alt="x">\n'))
+        self.assertIn("badges.repo", self._checks(
+            base + '<img src = "https://github.com/other/'
+            'repo/actions/workflows/ci.yml/badge.svg" '
+            'alt="CI">\n'))
+        self.assertNotIn("badges.repo", self._checks(
+            base + '<img data-src="https://github.com/'
+            'other/repo/actions/workflows/ci.yml/'
+            'badge.svg" alt="CI">\n'))
+
+    def test_neutered_trigger_and_stepless_job_are_not_ci(self):
+        job = ("jobs:\n  test:\n    runs-on: ubuntu-latest\n"
+               "    steps:\n      - run: pytest\n")
+        for workflow in (
+                "on:\n  push:\n    branches-ignore: "
+                "['**']\n" + job,
+                "on:\n  push:\n    paths-ignore:\n"
+                "      - '**'\n" + job,
+                "on:\n  push:\n    branches: []\n" + job,
+                "on:\n" + job,
+                "on: push\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n",
+                "on: push\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps: []\n",
+                "on: push\njobs:\n  call:\n"
+                "    uses: ./.github/workflows/"
+                "missing.yml\n",
+                "on: push\njobs:\n  test:\n    if: 0\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: pytest\n"):
+            self.assertIn("community.ci",
+                          self._checks(workflow=workflow),
+                          workflow)
+        for workflow in (
+                "on:\n  push:\n" + job,
+                "on:\n  push:\n    branches-ignore: "
+                "['docs/**']\n" + job,
+                "on:\n  push:\n    branches-ignore: "
+                "['**']\n  pull_request:\n" + job,
+                "on: push\njobs:\n  call:\n"
+                "    uses: acme/shared/.github/"
+                "workflows/ci.yml@v1\n"):
+            self.assertNotIn(
+                "community.ci",
+                self._checks(workflow=workflow), workflow)
+
+    def test_home_path_names_a_real_username(self):
+        base = "# Widget\n\nInstall usage licence MIT.\n\n"
+        for extra in ("Config in /home/tehj/.widgetrc.",
+                      "Config in /Users/tehj/.widgetrc.",
+                      "Config in C:\\Users\\tehj\\w.ini.",
+                      "```bash\ncp /home/tehj/w.toml .\n```"):
+            self.assertIn("readme.placeholder",
+                          self._checks(base + extra + "\n"),
+                          extra)
+        for extra in ("Config in /home/user/.widgetrc.",
+                      "Config in C:\\Users\\YourName\\w.ini.",
+                      "CI uses /home/runner/work/widget.",
+                      "Brew: /home/linuxbrew/.linuxbrew."):
+            self.assertNotIn(
+                "readme.placeholder",
+                self._checks(base + extra + "\n"), extra)
+
+
 if __name__ == "__main__":
     unittest.main()

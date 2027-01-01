@@ -1997,5 +1997,43 @@ class TestLocalAppSchemesAndSamlLinks(unittest.TestCase):
             self.assertIsNone(_unsafe_link_reason(url), url)
 
 
+class TestOfficeEditorAndIntranetLinks(unittest.TestCase):
+    def test_office_filesystem_intent_and_editor_schemes(self):
+        # Office handler schemes open a remote document in
+        # a desktop app; filesystem:/intent:/android-app:
+        # and the Sublime/TextMate/Atom/Zed/JetBrains
+        # local-file spellings published beside file: and
+        # vscode://file/. An extension link stays clean.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in (
+                "ms-word:ofe|u|https://evil.example.com/d.docx",
+                "ms-excel:ofe|u|https://evil.example.com/b.xlsx",
+                "ms-powerpoint:ofe|u|https://evil.example.com/d.pptx",
+                "filesystem:https://example.com/temporary/file",
+                "intent://example.com/#Intent;scheme=https;end",
+                "android-app://com.example/https/example.com",
+                "subl://open?url=file:///etc/passwd",
+                "txmt://open?url=file:///etc/passwd",
+                "atom://core/open/file?filename=/etc/passwd",
+                "zed://file/etc/passwd",
+                "jetbrains://idea/navigate/reference"
+                "?project=x&path=/etc/passwd"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        self.assertIsNone(_unsafe_link_reason(
+            "vscode:extension/ms-python.python"))
+
+    def test_unc_and_single_label_hosts_flagged(self):
+        # A UNC share and a single-label intranet host
+        # resolve on the reader's network, like .internal.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in (r"\\server\share\file",
+                    "//intranet/share",
+                    "https://intranet/admin",
+                    "https://wiki/page"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        self.assertIsNone(_unsafe_link_reason(
+            "https://example.org/docs"))
+
+
 if __name__ == "__main__":
     unittest.main()

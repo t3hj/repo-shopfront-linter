@@ -14,14 +14,14 @@ those signals in seconds and leave.
 Repo Shopfront Linter checks the presentation layer in CI, so it
 stays tidy after the launch-week polish fades. Deterministic,
 local-first, standard library only: no account, no telemetry,
-nothing uploaded. Current release: v0.1.0 (2026). Status: early —
+nothing uploaded. Current release: v0.1.1 (2026). Status: early —
 the package is alpha and is not on PyPI; the GitHub Action is
 published under the moving `v1` major tag.
 
 ## Install
 
 ```bash
-pip install "git+https://github.com/t3hj/repo-shopfront-linter.git@v0.1.0"
+pip install "git+https://github.com/t3hj/repo-shopfront-linter.git@v0.1.1"
 ```
 
 Or clone and run it in place with Python 3.10 or newer.

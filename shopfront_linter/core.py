@@ -169,7 +169,7 @@ PLACEHOLDER_PATTERNS = [
     # Template and fill-in placeholders beside TODO:
     # {{ project_name }}, YOUR_NAME_HERE, changeme,
     # replace-me and [Your Name] all shipped unflagged.
-    (r"\{\{[^}]+\}\}", "Unfilled {{...}} template placeholder"),
+    (r"\{\{[^}]{1,500}\}\}", "Unfilled {{...}} template placeholder"),
     (r"(?-i:\bYOUR_[A-Z0-9_]+\b)", "Unfilled YOUR_... placeholder"),
     (r"\byour[-_][a-z0-9_-]*[-_]here\b",
      "Unfilled your-...-here placeholder"),
@@ -194,7 +194,7 @@ PLACEHOLDER_PATTERNS = [
     (r"example\.(?:org|net)\b",
      "example.org/net placeholder link"),
     (r"(?-i:\bOWNER/REPO\b)", "OWNER/REPO placeholder"),
-    (r"<insert\b[^>]*>", "Unfilled <insert ...> placeholder"),
+    (r"<insert\b[^>]{0,500}>", "Unfilled <insert ...> placeholder"),
     (r"\bfill in\b", "'Fill in' placeholder prose"),
     (r"\breplace this\b", "'Replace this' placeholder prose"),
     (r"\badd your\b[^.\n]{0,40}\bhere\b",
@@ -309,6 +309,28 @@ def _inside(root: Path, path: Path) -> bool:
     return resolved == root_resolved or root_resolved in resolved.parents
 
 
+def _strip_html_comments(text: str) -> str:
+    """Remove HTML comments in one linear pass.
+
+    The regex form rescanned to end of file from every
+    unclosed "<!--": a README of repeated comment openers
+    took seconds per check that stripped them. An unclosed
+    comment quotes the rest of the file, as GitHub renders
+    it, so it is dropped whole."""
+    parts = []
+    start = 0
+    while True:
+        open_at = text.find("<!--", start)
+        if open_at == -1:
+            parts.append(text[start:])
+            return "".join(parts)
+        parts.append(text[start:open_at])
+        close_at = text.find("-->", open_at + 4)
+        if close_at == -1:
+            return "".join(parts)
+        start = close_at + 3
+
+
 def _prose(text: str) -> str:
     """Markdown with fenced code and HTML comments removed.
 
@@ -317,7 +339,7 @@ def _prose(text: str) -> str:
     counted as prose a visitor sees, flagging tidy READMEs
     and satisfying checks the page never shows. An unclosed
     fence quotes the rest of the file, as GitHub renders it."""
-    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    text = _strip_html_comments(text)
     lines = []
     fence_char = None
     fence_len = 0
@@ -609,9 +631,9 @@ def _visible(text: str) -> str:
     An image-only "# ![](x.png)" heading and a description
     of zero-width spaces both read as present and show
     nothing."""
-    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"<[^>]+>", "", text)
+    text = re.sub(r"!\[([^\]]{0,500})\]\([^)]{0,2000}\)", r"\1", text)
+    text = re.sub(r"\[([^\]]{0,500})\]\([^)]{0,2000}\)", r"\1", text)
+    text = re.sub(r"<[^>]{1,2000}>", "", text)
     text = "".join(
         char for char in text
         if ord(char) not in (0x200B, 0x200E, 0x200F, 0x00AD,
@@ -655,7 +677,7 @@ def check_readme(root: Path, report: Report, today: date):
     title_candidates = (
         re.findall(r"^#\s+(.*)$", prose_only, re.M)
         + re.findall(r"^(\S[^\n]*)\n=+\s*$", prose_only, re.M)
-        + re.findall(r"<h1\b[^>]*>(.*?)</h1>", prose_only,
+        + re.findall(r"<h1\b[^>]{0,2000}>(.{0,500}?)</h1>", prose_only,
                      re.I | re.S))
     if not any(any(char.isalnum() for char in _visible(candidate))
                for candidate in title_candidates):
@@ -668,7 +690,7 @@ def check_readme(root: Path, report: Report, today: date):
                    "Add what it does, install, and one worked example.")
     # Install/licence words in a code block are evidence a
     # visitor sees; in an HTML comment they are not.
-    lower = re.sub(r"<!--.*?-->", "", text, flags=re.S).lower()
+    lower = _strip_html_comments(text).lower()
     # Word boundaries: "how to uninstall" satisfied the install
     # check by substring, and "unlicensed" the licence one.
     # "Quickstart" and a "Setup" heading are the same
@@ -721,7 +743,7 @@ def check_readme(root: Path, report: Report, today: date):
                    "Name the licence near the end, e.g. 'MIT licensed.'")
     # Quoting a placeholder in code — documenting a check, showing an
     # example — is not leaving one behind.
-    prose = re.sub(r"`[^`]*`", "", prose_only)
+    prose = re.sub(r"`[^`]{0,2000}`", "", prose_only)
     for pattern, label in PLACEHOLDER_PATTERNS:
         if re.search(pattern, prose, re.I):
             report.add("readme.placeholder", "warning", label,
@@ -737,23 +759,23 @@ def check_readme(root: Path, report: Report, today: date):
     # screen reader and passed because only the inline form
     # was read.
     alts = [alt for alt, _src in
-            re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", prose)]
-    alts += re.findall(r"!\[([^\]]*)\]\[[^\]]*\]", prose)
-    html_images = re.findall(r"<img\b[^>]*>", prose, re.I)
+            re.findall(r"!\[([^\]]{0,500})\]\(([^)]{1,2000})\)", prose)]
+    alts += re.findall(r"!\[([^\]]{0,500})\]\[[^\]]{0,500}\]", prose)
+    html_images = re.findall(r"<img\b[^>]{0,2000}>", prose, re.I)
     # An <input type="image"> and an image-map <area> are
     # images to a screen reader too; neither carried alt
     # text in the check.
     html_images += [
-        tag for tag in re.findall(r"<input\b[^>]*>", prose, re.I)
+        tag for tag in re.findall(r"<input\b[^>]{0,2000}>", prose, re.I)
         if re.search(r"""\btype\s*=\s*["']?image\b""", tag, re.I)]
-    html_images += re.findall(r"<area\b[^>]*>", prose, re.I)
+    html_images += re.findall(r"<area\b[^>]{0,2000}>", prose, re.I)
     html_alts = []
     for tag in html_images:
         # An unquoted alt=logo is alt text a screen reader
         # reads; only the quoted forms counted, so it
         # flagged as empty.
         match = re.search(
-            r"""\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""",
+            r"""\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]{1,2000}))""",
             tag, re.I)
         html_alts.append(
             (match.group(1) or match.group(2)
@@ -781,9 +803,9 @@ def _heading_slugs(text: str):
         # Inline markup is not heading text: "[Install](x)"
         # slugged as "installx" and the real #install anchor
         # read as broken.
-        heading = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", heading)
-        heading = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading)
-        heading = re.sub(r"<[^>]+>", "", heading)
+        heading = re.sub(r"!\[([^\]]{0,500})\]\([^)]{0,2000}\)", r"\1", heading)
+        heading = re.sub(r"\[([^\]]{0,500})\]\([^)]{0,2000}\)", r"\1", heading)
+        heading = re.sub(r"<[^>]{1,2000}>", "", heading)
         heading = heading.replace("`", "")
         slug = re.sub(r"[^\w\- ]", "", heading.strip().lower())
         slug = slug.replace(" ", "-")
@@ -806,7 +828,7 @@ def _heading_slugs(text: str):
                 and re.fullmatch(r"=+|-+", doc_lines[i + 1].strip()):
             add(line)
     for anchor in re.findall(
-            r"""<(?:a|h[1-6])\b[^>]*\b(?:id|name)=["']([^"']+)["']""",
+            r"""<(?:a|h[1-6])\b[^>]{0,2000}\b(?:id|name)=["']([^"']{1,2000})["']""",
             text, re.I):
         slugs.add(anchor)
     return slugs
@@ -988,22 +1010,26 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     # Nested brackets in the link text and a parenthesised
     # title are the same link: [a [b]](missing.md) and
     # [x](missing.md (title)) matched nothing.
+    # Link text, labels and targets are length-bounded: an
+    # unbounded span rescanned to end of file from every
+    # unclosed bracket, and a 120KB README of them took
+    # ~28s. No real link text runs past 500 characters.
     targets = re.findall(
-        r"!?\[(?:[^\[\]]|\[[^\]]*\])*\]\(([^)\s]+)"
-        r"(?:\s+(?:[\"'][^\"']*[\"']|\([^)]*\)))?\)", text)
-    targets += re.findall(r"!?\[[^\]]*\]\(<([^>]+)>"
-                          r"(?:\s+[\"'][^\"']*[\"'])?\)", text)
-    targets += re.findall(r"^\s{0,3}\[(?!\^)[^\]]+\]:\s*<([^>]+)>",
+        r"!?\[(?:[^\[\]]|\[[^\]]{0,500}\]){0,500}\]\(([^)\s]{1,2000})"
+        r"(?:\s+(?:[\"'][^\"']{0,500}[\"']|\([^)]{0,2000}\)))?\)", text)
+    targets += re.findall(r"!?\[[^\]]{0,500}\]\(<([^>]{1,2000})>"
+                          r"(?:\s+[\"'][^\"']{0,500}[\"'])?\)", text)
+    targets += re.findall(r"^\s{0,3}\[(?!\^)[^\]]{1,500}\]:\s*<([^>]{1,2000})>",
                           text, re.M)
-    targets += re.findall(r"^\s{0,3}\[(?!\^)[^\]]+\]:\s*(\S+)", text, re.M)
+    targets += re.findall(r"^\s{0,3}\[(?!\^)[^\]]{1,500}\]:\s*(\S+)", text, re.M)
     # Embedded content loads a local file exactly like an
     # image: a broken iframe/audio/form target passed.
     targets += re.findall(
         r"""<(?:a|img|iframe|embed|audio|video|source|track|"""
         r"""input|form|link|script|object|area|blockquote|"""
-        r"""q|del|ins|button|use|image)\b[^>]*"""
+        r"""q|del|ins|button|use|image)\b[^>]{0,2000}"""
         r"""\b(?:href|xlink:href|src|poster|action|data|cite|"""
-        r"""formaction)=["']([^"']+)["']""",
+        r"""formaction)=["']([^"']{1,2000})["']""",
         text, re.I)
     # An unquoted href/src, a srcset candidate and a video
     # poster load the same local file a quoted src does;
@@ -1011,15 +1037,15 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     targets += re.findall(
         r"<(?:a|img|iframe|embed|audio|video|source|track|"
         r"input|form|link|script|object|area|blockquote|"
-        r"q|del|ins|button|use|image)\b[^>]*"
+        r"q|del|ins|button|use|image)\b[^>]{0,2000}"
         r"\b(?:href|xlink:href|src|poster|action|data|cite|"
-        r"formaction)=(?!['\"])([^\s>]+)",
+        r"formaction)=(?!['\"])([^\s>]{1,2000})",
         text, re.I)
     targets += re.findall(
-        r"""<(?:img|source|video)\b[^>]*\bposter=["']([^"']+)["']""",
+        r"""<(?:img|source|video)\b[^>]{0,2000}\bposter=["']([^"']{1,2000})["']""",
         text, re.I)
     for srcset in re.findall(
-            r"""<(?:img|source)\b[^>]*\bsrcset=["']([^"']+)["']""",
+            r"""<(?:img|source)\b[^>]{0,2000}\bsrcset=["']([^"']{1,2000})["']""",
             text, re.I):
         for candidate in srcset.split(","):
             url = candidate.strip().split()
@@ -1027,7 +1053,7 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
                 targets.append(url[0])
     # Bare URLs in prose publish exactly like linked ones.
     targets += re.findall(
-        r"(?:https?|wss?|ftp)://[^\s<>\"')]+", text)
+        r"(?:https?|wss?|ftp)://[^\s<>\"')]{1,2000}", text)
     unsafe = {}
     for target in set(targets):
         reason = _unsafe_link_reason(target)
@@ -1089,10 +1115,10 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
         return " ".join(value.split()).casefold()
 
     defined = {_label(label) for label in re.findall(
-        r"^\s{0,3}\[([^\]]+)\]:", text, re.M)}
+        r"^\s{0,3}\[([^\]]{1,500})\]:", text, re.M)}
     undefined = set()
     for text_part, label in re.findall(
-            r"!?\[([^\]]*)\]\[([^\]]*)\]", text):
+            r"!?\[([^\]]{0,500})\]\[([^\]]{0,500})\]", text):
         wanted = _label(label or text_part)
         if wanted and not wanted.startswith("^") \
                 and wanted not in defined:
@@ -1238,7 +1264,7 @@ def check_licence(root: Path, report: Report, today: date):
                 or "(c)" in line.lower()) and re.search(
                     r"(?i)\b(?:your name|your_name|full ?name|"
                     r"name here|holder name)\b"
-                    r"|<[^>]*name[^>]*>|\[[^\]]*name[^\]]*\]",
+                    r"|<[^>]{0,2000}name[^>]{0,2000}>|\[[^\]]{0,500}name[^\]]{0,500}\]",
                     line):
             report.add(
                 "licence.holder", "warning",
@@ -1535,26 +1561,26 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
     # A badge quoted in a code block is documentation, not a
     # badge: it flagged a wrong-repository error on a README
     # showing an example, and satisfied the CI check alone.
-    readme_text = re.sub(r"`[^`]*`", "", _prose(readme_text))
-    badges = re.findall(r"!\[[^\]]*\]\((https?://[^)\s]+)",
+    readme_text = re.sub(r"`[^`]{0,2000}`", "", _prose(readme_text))
+    badges = re.findall(r"!\[[^\]]{0,500}\]\((https?://[^)\s]{1,2000})",
                         readme_text, re.I)
     # The angle-bracket form is the same badge; it was
     # invisible to both badge checks.
-    badges += re.findall(r"!\[[^\]]*\]\(<(https?://[^>\s]+)>",
+    badges += re.findall(r"!\[[^\]]{0,500}\]\(<(https?://[^>\s]{1,2000})>",
                          readme_text, re.I)
     # An HTML <img> badge is the same badge; only the
     # Markdown form was read.
     badges += re.findall(
-        r"""<img\b[^>]*\bsrc=["'](https?://[^"']+)["']""",
+        r"""<img\b[^>]{0,2000}\bsrc=["'](https?://[^"']{1,2000})["']""",
         readme_text, re.I)
     # An unquoted src is the same badge to a browser.
     badges += re.findall(
-        r"<img\b[^>]*\bsrc=(https?://[^\s>]+)",
+        r"<img\b[^>]{0,2000}\bsrc=(https?://[^\s>]{1,2000})",
         readme_text, re.I)
     # A srcset-only badge renders the same image; each
     # candidate URL is a badge a visitor loads.
     for srcset in re.findall(
-            r"""<img\b[^>]*\bsrcset=["']([^"']+)["']""",
+            r"""<img\b[^>]{0,2000}\bsrcset=["']([^"']{1,2000})["']""",
             readme_text, re.I):
         for candidate in srcset.split(","):
             url = candidate.strip().split()
@@ -1566,10 +1592,10 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
     definitions = {
         label.strip().lower(): url
         for label, url in re.findall(
-            r"(?m)^\s{0,3}\[([^\]]+)\]:\s*<?(https?://[^\s>]+)>?",
+            r"(?m)^\s{0,3}\[([^\]]{1,500})\]:\s*<?(https?://[^\s>]{1,2000})>?",
             readme_text, re.I)}
     for alt, label in re.findall(
-            r"!\[([^\]]*)\]\[([^\]]*)\]", readme_text):
+            r"!\[([^\]]{0,500})\]\[([^\]]{0,500})\]", readme_text):
         url = definitions.get((label or alt).strip().lower())
         if url:
             badges.append(url)

@@ -1618,5 +1618,26 @@ class TestSpdxSuffixLicences(unittest.TestCase):
                     [f.check for f in report.findings], licence)
 
 
+class TestPathologicalReadme(unittest.TestCase):
+    def test_unclosed_brackets_and_tags_do_not_hang_the_lint(self):
+        # A 120KB README of unclosed link brackets took ~28s:
+        # every "[" rescanned to end of file looking for its
+        # "]", and unclosed HTML tags/comments did the same.
+        # In CI that is a timeout on a file a visitor would
+        # call broken, not a finding.
+        import time
+
+        readme = ("# Widget\n\n" + "[a](b " * 20000 + "\n"
+                  + "![" * 20000 + "\n" + "<img " * 5000
+                  + "<!-- " * 5000)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp, readme=readme)
+            started = time.monotonic()
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 5.0)
+        self.assertIsNotNone(report)
+
+
 if __name__ == "__main__":
     unittest.main()

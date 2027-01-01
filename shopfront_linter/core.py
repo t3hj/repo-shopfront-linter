@@ -3226,7 +3226,8 @@ def _indirect_noop(part, root, depth):
     return False
 
 
-def _script_can_fail(script, root=None, _depth=0):
+def _script_can_fail(script, root=None, _depth=0,
+                     pipefail=True):
     """Whether a run script holds a command whose failure
     can fail the step. GitHub runs bash -e, so a plain
     command (even followed by "; exit 0") can fail; a
@@ -3287,6 +3288,11 @@ def _script_can_fail(script, root=None, _depth=0):
         line for line in str(script).splitlines()
         if line.strip()
         and not line.strip().startswith("#"))
+    if re.search(r"(?m)^\s*set\s+(?:-\w+\s+)*"
+                 r"(?:-o\s+pipefail|pipefail\b)", text) \
+            or re.search(r"(?m)^\s*set\s+-\w*o\s+pipefail",
+                         text):
+        pipefail = True
     # An if/while condition is exempt from bash -e: only
     # the branches can fail the step, so read those and
     # drop the condition. Iterated for nesting.
@@ -3372,7 +3378,25 @@ def _script_can_fail(script, root=None, _depth=0):
             # Every failure path lands on a no-op: the
             # command cannot fail the step.
             return False
-        return _chain_counts(guarded[0])
+        head = guarded[0]
+        if not pipefail:
+            # Without pipefail only the last pipe
+            # segment's status is the step's: under a
+            # plain "bash {0}" shell (no -eo pipefail),
+            # "pytest | tee log" goes green exactly
+            # when the tests fail.
+            segments = re.split(r"(?<!\|)\|(?!\|)", head)
+            head = segments[-1]
+            if len(segments) > 1 and re.match(
+                    r"\s*(?:tee|cat|head|tail)\b", head) \
+                    and not re.search(
+                        r"&&\s*(?!(?:echo|true|:)\b)",
+                        head):
+                # The pipe tail only copies the output;
+                # its success says nothing about the
+                # tests feeding it.
+                return False
+        return _chain_counts(head)
 
     # Parts in shell order, split on ";" / newline and on
     # a single "&" (the part before it is backgrounded;
@@ -3505,6 +3529,60 @@ def check_community_files(root: Path, report: Report):
         # below counted its jobs and steps as CI present.
         if re.search(r"(?m)^[ ]*\t", text):
             return False
+        # A no-op custom shell ("shell: 'true {0}'", at
+        # step, job-defaults or workflow-defaults level)
+        # never executes the script and always exits 0,
+        # however real the run line under it looks; a
+        # plain "bash {0}" shell drops the -eo pipefail
+        # GitHub adds by default, so "; exit 0" and a
+        # pipe into tee mask the failure again. Each
+        # counted as CI beside a real test job.
+        workflow_shell = None
+        defaults_match = re.search(
+            r"(?m)^defaults\s*:\s*(?:#.*)?$", text)
+        if defaults_match:
+            for line in text[defaults_match.end():] \
+                    .splitlines():
+                if line.strip() and \
+                        not line[0].isspace():
+                    break
+                shell_line = re.match(
+                    r"\s*shell\s*:\s*(.+?)\s*$", line)
+                if shell_line:
+                    workflow_shell = shell_line.group(1) \
+                        .strip("\"'")
+                    break
+
+        def _shell_mode(shell):
+            # (runs, errexit, pipefail) for a step shell.
+            if not shell:
+                return (True, True, True)
+            value = shell.strip().strip("\"'")
+            if value == "sh":
+                # GitHub runs sh -e with no pipefail.
+                return (True, True, False)
+            if value in ("bash", "pwsh", "powershell",
+                         "cmd", "python"):
+                return (True, True, True)
+            if "{0}" not in value:
+                return (True, True, True)
+            head = value.split("{0}")[0].split()
+            if not head:
+                return (True, True, True)
+            command = head[0].rsplit("/", 1)[-1]
+            if command in ("true", ":", "echo", "printf",
+                           "cat", "exit"):
+                return (False, True, True)
+            if command in ("bash", "sh", "zsh"):
+                flags = [token for token in head[1:]
+                         if token.startswith("-")
+                         and not token.startswith("--")]
+                errexit = any("e" in token[1:]
+                              for token in flags) \
+                    or "errexit" in head
+                pipefail = "pipefail" in head
+                return (True, errexit, pipefail)
+            return (True, True, True)
         # A workflow with jobs but no trigger never runs:
         # GitHub rejects a file with no "on:", and "on: []"
         # is the same empty promise. It passed as CI
@@ -3900,8 +3978,8 @@ def check_community_files(root: Path, report: Report):
 
         def _step_key(step, text):
             pair = re.match(
-                r"\s*(run|uses|if|continue-on-error|name)"
-                r"\s*:\s*(.*?)\s*$", text)
+                r"\s*(run|uses|if|continue-on-error|name"
+                r"|shell)\s*:\s*(.*?)\s*$", text)
             if not pair:
                 return
             key, value = pair.group(1), pair.group(2)
@@ -3914,6 +3992,8 @@ def check_community_files(root: Path, report: Report):
                     step["run"].append(value)
             elif key == "uses":
                 step["uses"] = value
+            elif key == "shell":
+                step["shell"] = value
             elif key == "if" and re.fullmatch(
                     r"(?:false|0|\$\{\{\s*(?:false|0)"
                     r"\s*\}\})", value):
@@ -3937,6 +4017,9 @@ def check_community_files(root: Path, report: Report):
             if indent == job_indent and job_line:
                 jobs.append({"off": False, "steps": False,
                              "uses": None, "runs_on": False,
+                             "shell": None,
+                             "defaults": False,
+                             "runs_on_block": False,
                              "coe": False, "step_list": [],
                              "matrix_empty": False,
                              "strategy_indent": None,
@@ -4096,6 +4179,10 @@ def check_community_files(root: Path, report: Report):
                                         if item.strip()]
             if indent == key_indent:
                 in_steps = False
+                job["defaults"] = bool(re.match(
+                    r"\s*defaults\s*:\s*(?:#.*)?$", line))
+                if job["runs_on_block"]:
+                    job["runs_on_block"] = False
                 if job["steps"] == "pending" and \
                         re.match(r"\s*-\s", line):
                     job["steps"] = True
@@ -4113,7 +4200,8 @@ def check_community_files(root: Path, report: Report):
                     # Flow steps on the steps line itself:
                     # [{run: pytest}] / [{uses: ...}].
                     step = {"off": False, "coe": False,
-                            "uses": None, "run": []}
+                            "uses": None, "run": [],
+                            "shell": None}
                     for run in re.findall(
                             r"run\s*:\s*['\"]([^'\"]*)"
                             r"['\"]", line):
@@ -4132,8 +4220,21 @@ def check_community_files(root: Path, report: Report):
                         r"\s*steps\s*:\s*(?:#.*)?$", line):
                     job["steps"] = "pending"
                     in_steps = True
-                if re.match(r"\s*runs-on\s*:\s*\S", line):
-                    job["runs_on"] = True
+                runs_on = re.match(
+                    r"\s*runs-on\s*:\s*(.*?)\s*$", line)
+                if runs_on:
+                    value = runs_on.group(1).split(
+                        " #")[0].strip()
+                    if value in ("[]", "{}", "''", '""',
+                                 "null", "~"):
+                        # An empty runs-on is rejected by
+                        # GitHub like a missing one; the
+                        # bracket alone read as a runner.
+                        job["runs_on"] = False
+                    elif value:
+                        job["runs_on"] = True
+                    else:
+                        job["runs_on_block"] = True
                 if re.match(
                         r"\s*continue-on-error\s*:\s*['\"]?(?:true|yes|on|\$\{\{\s*true\s*\}\})"
                         r"['\"]?\s*(?:#.*)?$", line):
@@ -4158,6 +4259,21 @@ def check_community_files(root: Path, report: Report):
                         job["needs"].append(
                             value.strip("\"'"))
                 continue
+            if indent > key_indent and job["defaults"]:
+                shell_line = re.match(
+                    r"\s*shell\s*:\s*(.+?)\s*$", line)
+                if shell_line:
+                    job["shell"] = shell_line.group(1) \
+                        .strip("\"'")
+            elif indent > key_indent \
+                    and job["runs_on_block"]:
+                # Block runs-on ("runs-on:" then a label
+                # list, or a group/labels mapping) is a
+                # real runner; only the flow spelling was
+                # read, so self-hosted CI was called
+                # theatre.
+                job["runs_on"] = True
+                job["runs_on_block"] = False
             if indent > key_indent and in_steps:
                 item = re.match(r"\s*-\s+(.*)$", line)
                 if item and (step_indent is None or
@@ -4165,7 +4281,8 @@ def check_community_files(root: Path, report: Report):
                     step_indent = indent
                     job["steps"] = True
                     step = {"off": False, "coe": False,
-                            "uses": None, "run": []}
+                            "uses": None, "run": [],
+                            "shell": None}
                     job["step_list"].append(step)
                     _step_key(step, item.group(1))
                     if step.pop("run_block", False):
@@ -4177,7 +4294,7 @@ def check_community_files(root: Path, report: Report):
                     if step.pop("run_block", False):
                         run_block_indent = indent
 
-        def _meaningful(step):
+        def _meaningful(step, job):
             if step["off"] or step["coe"]:
                 return False
             if step["uses"] and \
@@ -4186,8 +4303,16 @@ def check_community_files(root: Path, report: Report):
             # "pytest || true" and "! pytest" are CI
             # theatre with a real command in them: the
             # step goes green exactly when tests fail.
+            runs, errexit, pipefail = _shell_mode(
+                step.get("shell") or job.get("shell")
+                or workflow_shell)
+            if not runs:
+                return False
+            script = "\n".join(step["run"])
+            if not errexit:
+                script = "set +e\n" + script
             return _script_can_fail(
-                "\n".join(step["run"]), root)
+                script, root, pipefail=pipefail)
 
         def _matrix_excluded(job):
             dims = {name: values for name, values
@@ -4219,7 +4344,7 @@ def check_community_files(root: Path, report: Report):
                     return False
                 if not job["step_list"]:
                     return True
-                return any(_meaningful(step)
+                return any(_meaningful(step, job)
                            for step in job["step_list"])
             uses = job["uses"]
             if not uses:

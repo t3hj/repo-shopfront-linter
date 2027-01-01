@@ -107,6 +107,10 @@ _SPDX_IDS = {
 
 
 def _licence_recognised(text):
+    # A marker inside an HTML comment is not the licence:
+    # "<!-- MIT License -->" over a proprietary text read
+    # as MIT and passed every licence check.
+    text = _strip_html_comments(text)
     lowered = text.lower()
     names = [name for name, marker in LICENCE_MARKERS.items()
              if marker.lower() in lowered]
@@ -1796,6 +1800,33 @@ def check_licence(root: Path, report: Report, today: date):
     report.ran("licence.recognised", "licence.year",
                "licence.holder", "licence.mismatch")
     recognised = _licence_recognised(text)
+    # A permissive licence carrying a contradictory
+    # restriction ("MIT License ... you may not use this
+    # commercially or redistribute it") leaves reusers
+    # with two opposite grants; it read as plain MIT.
+    # Copyleft and non-commercial texts restrict by
+    # design and are not flagged.
+    permissive = {"MIT", "MIT-0", "Apache-2.0", "BSD",
+                  "ISC", "Unlicense", "Zlib", "0BSD"}
+    if permissive.intersection(
+            name.split(" (")[0] for name in recognised) \
+            and re.search(
+                r"(?i)\byou may not (?:use|copy|redistribute|"
+                r"modify)\b|\bno (?:use|copying|"
+                r"redistribution|modification) (?:is )?"
+                r"permitted\b|\bnot (?:licensed|permitted) "
+                r"for commercial use\b|\bfor (?:personal|"
+                r"non-?commercial) use only\b|"
+                r"\bproprietary\b[^.]{0,80}\ball rights "
+                r"reserved\b",
+                _strip_html_comments(text)):
+        report.add(
+            "licence.mismatch", "warning",
+            "Licence file reads as "
+            + ", ".join(recognised)
+            + " but also carries a contradictory restriction",
+            "Remove the extra restriction or use the "
+            "licence that matches the terms you mean.")
     if not recognised:
         report.add("licence.recognised", "warning",
                    "Licence file does not match a recognised licence text",

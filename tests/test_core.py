@@ -2965,5 +2965,36 @@ class TestCiTheatre(unittest.TestCase):
                 "      - run: pytest\n"):
             self.assertFalse(self._ci(workflow), workflow)
 
+
+class TestLicenceSpoofs(unittest.TestCase):
+    def _licence_checks(self, licence):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp, licence=licence)
+            report = lint(root, metadata=GOOD_META,
+                          today=TODAY)
+            return {f.check for f in report.findings}
+
+    def test_comment_marker_and_restriction_flag(self):
+        self.assertIn("licence.recognised",
+                      self._licence_checks(
+                          "<!-- MIT License -->\n"
+                          "Proprietary. All rights "
+                          "reserved. No use permitted.\n"))
+        self.assertIn("licence.mismatch",
+                      self._licence_checks(
+                          MIT + "\nYou may not use this "
+                          "software commercially or "
+                          "redistribute it.\n"))
+
+    def test_plain_and_noncommercial_licences_stay(self):
+        self.assertNotIn("licence.mismatch",
+                         self._licence_checks(MIT))
+        self.assertNotIn(
+            "licence.mismatch",
+            self._licence_checks(
+                "Creative Commons Attribution-"
+                "NonCommercial 4.0\nFor non-commercial "
+                "use only.\n"))
+
 if __name__ == "__main__":
     unittest.main()

@@ -120,6 +120,23 @@ def _licence_recognised(text):
         spdx = re.sub(r"-(?:only|or-later)$", "", match.group(1))
         if spdx in _SPDX_IDS:
             names.append("SPDX " + spdx)
+        # An expression names every licence in it:
+        # "MIT OR Apache-2.0" recognised only MIT, so a
+        # declared Apache-2.0 read as a mismatch.
+        rest = lowered[match.end():].splitlines()[0] \
+            if lowered[match.end():] else ""
+        for extra in re.findall(r"[a-z0-9.+-]+", rest):
+            extra = re.sub(r"-(?:only|or-later)$", "", extra)
+            if extra in _SPDX_IDS:
+                names.append("SPDX " + extra)
+    # A LICENSE carrying only its identifier ("MIT",
+    # "License: Apache-2.0") is the same statement with
+    # no prefix; whole-file only, so prose stays prose.
+    bare = re.sub(r"(?i)^licen[cs]e\s*[:=]\s*", "",
+                  text.strip().strip("()")).strip().lower()
+    bare = re.sub(r"-(?:only|or-later)$", "", bare)
+    if bare in _SPDX_IDS:
+        names.append("SPDX " + bare)
     return names
 
 PLACEHOLDER_PATTERNS = [
@@ -1095,6 +1112,17 @@ def check_licence(root: Path, report: Report, today: date):
             "CC-BY": {"cc-by-4.0", "cc-by-sa-4.0",
                       "cc-by-nc-4.0", "cc-by-nd-4.0",
                       "cc-by-nc-sa-4.0", "cc-by-nc-nd-4.0"},
+            # Families the mismatch check could not read:
+            # a declared MIT beside a Zlib/WTFPL/MS-PL file
+            # passed as agreeing.
+            "Zlib": {"zlib"}, "WTFPL": {"wtfpl"},
+            "MS-PL": {"ms-pl"}, "OFL": {"ofl-1.1"},
+            "UPL": {"upl-1.0"}, "MIT-0": {"mit-0"},
+            "PostgreSQL": {"postgresql"},
+            "PSF": {"python-2.0"},
+            "Artistic": {"artistic-2.0"},
+            "CDDL": {"cddl-1.0"}, "EUPL": {"eupl-1.2"},
+            "0BSD": {"0bsd"},
         }
         known = set()
         for name in recognised:

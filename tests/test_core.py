@@ -1547,7 +1547,10 @@ class TestSpdxSuffixLicences(unittest.TestCase):
                 "SPDX-License-Identifier: BlueOak-1.0.0\n",
                 "SPDX-License-Identifier: GFDL-1.3-only\n",
                 "SPDX-License-Identifier: CC-BY-NC-4.0\n",
-                "SPDX-License-Identifier: (MIT OR Apache-2.0)\n"):
+                "SPDX-License-Identifier: (MIT OR Apache-2.0)\n",
+                "MIT\n",
+                "License: Apache-2.0\n",
+                "GPL-3.0-only\n"):
             with tempfile.TemporaryDirectory() as tmp:
                 root = make_repo(tmp, licence=licence)
                 report = lint(root, metadata=GOOD_META,

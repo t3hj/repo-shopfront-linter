@@ -4259,5 +4259,49 @@ class TestFlowJobsAndLoopBodies(unittest.TestCase):
                 {finding.check
                  for finding in report.findings})
 
+    def test_short_licence_titles_recognised(self):
+        # Short titles read as unrecognised beside the
+        # long texts: "BSD 3-Clause", "X11 License",
+        # "GPLv3", "Artistic License 2.0" (no "The"),
+        # "PSF License", "zlib/libpng license",
+        # "Creative Commons Zero", "BSD Zero Clause
+        # License" and "CDDL".
+        for licence in (
+                "BSD 3-Clause\n",
+                "BSD 2-Clause\n",
+                "BSD Zero Clause License\n",
+                "X11 License\n",
+                "MIT/X11 License\n",
+                "GPLv3\n",
+                "LGPLv3\n",
+                "Artistic License 2.0\n",
+                "PSF License\n",
+                "zlib/libpng license\n",
+                "Creative Commons Zero\n",
+                "CDDL\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                make_repo(tmp, licence=licence)
+                report = lint(tmp, today=TODAY)
+                self.assertNotIn(
+                    "licence.recognised",
+                    {finding.check
+                     for finding in report.findings},
+                    licence)
+        # A denied short title is still denied, and the
+        # Common Public License stays unrecognised.
+        for licence in (
+                "Not the X11 License. "
+                "All rights reserved.\n",
+                "Common Public License\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                make_repo(tmp, licence=licence)
+                report = lint(tmp, today=TODAY)
+                self.assertIn(
+                    "licence.recognised",
+                    {finding.check
+                     for finding in report.findings},
+                    licence)
+
+
 if __name__ == "__main__":
     unittest.main()

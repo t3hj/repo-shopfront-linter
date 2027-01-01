@@ -22,6 +22,7 @@ SEVERITIES = ("error", "warning", "info")
 
 KNOWN_CHECKS = frozenset({
     "readme.exists", "readme.title", "readme.length", "readme.install",
+    "readme.install-name",
     "readme.example", "readme.licence", "readme.placeholder",
     "readme.image-alt", "readme.local-links",
     "readme.unsafe-links", "stale.year",
@@ -704,6 +705,15 @@ def _project_metadata(root: Path):
         if match:
             meta.setdefault(match.group(1),
                             match.group(2) or match.group(3))
+        # The distribution name, so the README install
+        # command can be read against it.
+        match = re.match(
+            r"""^\s*name\s*=\s*(?:"([^"]+)"|'([^']+)')""",
+            line)
+        if match:
+            meta.setdefault(
+                "python_name",
+                match.group(1) or match.group(2))
         # license = "MIT" and license = {text = "MIT"} are
         # the declared licence beside the LICENSE file.
         match = re.match(
@@ -750,6 +760,8 @@ def _project_metadata(root: Path):
                 meta.setdefault(key, data[key])
         if isinstance(data.get("license"), str):
             meta.setdefault("licence", data["license"])
+        if isinstance(data.get("name"), str):
+            meta.setdefault("node_name", data["name"])
     return meta, problems
 
 
@@ -793,6 +805,7 @@ def check_readme(root: Path, report: Report, today: date):
         return ""
     text = _read(readme)
     report.ran("readme.title", "readme.length", "readme.install",
+               "readme.install-name",
                "readme.example", "readme.licence",
                "readme.placeholder", "readme.image-alt")
     # A heading inside a fenced code block renders as code,
@@ -830,6 +843,53 @@ def check_readme(root: Path, report: Report, today: date):
         report.add("readme.install", "warning",
                    "No install / quick start / usage section found",
                    "Show the shortest path from clone to first result.")
+    # The install command is the one line every visitor
+    # copies: "pip install other-pkg" in a project whose
+    # pyproject names it "widget" installs somebody
+    # else's package, and scored as a tidy shopfront
+    # because only the section heading was read. Flag
+    # only when no install command names the project
+    # and at least one names a different plain package;
+    # flags, paths, URLs and requirements files are not
+    # package names.
+    project = _project_metadata(root)[0]
+    install_text = _strip_html_comments(text)
+    for ecosystem, declared, commands in (
+            ("python_name", project.get("python_name"),
+             r"(?:pip3?|pipx|uv\s+pip|python3?\s+-m\s+pip)"
+             r"\s+install\s+([^\s`]+)"),
+            ("node_name", project.get("node_name"),
+             r"(?:npm\s+(?:install|i|add)|yarn\s+add|"
+             r"pnpm\s+(?:add|install)|bun\s+(?:add|install))"
+             r"\s+([^\s`]+)")):
+        if not declared:
+            continue
+        def _normalise(name):
+            if name.startswith("@"):
+                # Scoped npm name; a version follows the
+                # second @.
+                name = "@" + name[1:].split("@")[0]
+            else:
+                name = name.split("@")[0]
+            name = re.split(r"[\[<>=!~;]", name)[0]
+            return re.sub(r"[-_.]+", "-", name.lower())
+        named = []
+        for raw in re.findall(commands, install_text):
+            candidate = raw.strip("'\".,)")
+            if candidate.startswith(("-", ".", "/")) \
+                    or "://" in candidate \
+                    or ("/" in candidate
+                        and not candidate.startswith("@")):
+                continue
+            named.append(_normalise(candidate))
+        if named and _normalise(declared) not in named:
+            report.add(
+                "readme.install-name", "warning",
+                "README install command names "
+                + ", ".join(sorted(set(named)))
+                + " but the project is named " + declared,
+                "Make the install command name this "
+                "project's own package.")
     # An empty fence, or one holding only a comment, is not
     # an example a visitor can copy.
     example_lines = []
@@ -1914,16 +1974,29 @@ def check_licence(root: Path, report: Report, today: date,
             "gnu lesser general public": {"LGPL"},
             "gnu affero general public": {"AGPL"},
         }
+        # The versioned spellings are the same claim:
+        # "GPL-3.0 licensed", "Apache-2.0 licensed",
+        # "GPLv3 licensed", "BSD-3-Clause licensed",
+        # "released under the GPLv3" and a bare
+        # "License: GPL-3.0" field all scored as agreeing
+        # with an MIT LICENSE file, because only the
+        # unversioned family name was read.
         claim = re.search(
             r"(?i)\b(mit|apache|gpl|lgpl|agpl|bsd|isc|"
-            r"unlicense|mpl|cc0|zlib)[ -]licen[cs]ed\b"
+            r"unlicense|mpl|cc0|zlib)"
+            r"(?:[- ]?v?\d+(?:\.\d+)?(?:[- ]clause)?)?"
+            r"[ -]licen[cs]ed\b"
             r"|\blicen[cs]ed under (?:the )?"
             r"(mit|apache|gpl|lgpl|agpl|bsd|isc|unlicense|"
             r"mpl|cc0|zlib|gnu (?:lesser |affero )?"
-            r"general public)\b"
+            r"general public)(?:v\d+)?\b"
             r"|\breleased under (?:the )?"
             r"(mit|apache|gpl|lgpl|agpl|bsd|isc|unlicense|"
-            r"mpl|cc0|zlib)\b",
+            r"mpl|cc0|zlib)(?:v\d+)?\b"
+            r"|(?m:^\s*#{0,6}\s*licen[cs]e\s*(?::|\n)"
+            r"\s*(mit|apache|gpl|lgpl|agpl|bsd|isc|"
+            r"unlicense|mpl|cc0|zlib)"
+            r"(?:[- ]?v?\d+(?:\.\d+)?)?\b)",
             _strip_html_comments(readme_text))
         # A static licence badge is the same claim in
         # picture form: /badge/license-GPL--3.0-blue over

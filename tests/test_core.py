@@ -4588,6 +4588,23 @@ class TestReadmeEncryptedBlockSecrets(unittest.TestCase):
                         root, metadata=GOOD_META,
                         today=TODAY)), extra)
 
+    def test_fifo_project_file_does_not_hang_the_lint(self):
+        # A FIFO named pyproject.toml blocked the lint
+        # forever on open; it is an unreadable project
+        # file, reported like any other.
+        import os
+
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("no FIFO on this platform")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / "pyproject.toml").unlink()
+            os.mkfifo(root / "pyproject.toml")
+            report = lint(root, metadata=GOOD_META,
+                          today=TODAY)
+            self.assertIn("metadata.project-files",
+                          self.checks(report))
+
 
 if __name__ == "__main__":
     unittest.main()

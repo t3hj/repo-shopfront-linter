@@ -4564,7 +4564,10 @@ class TestReadmeEncryptedBlockSecrets(unittest.TestCase):
                       "iv:xyz,tag:abc,type:str]",
                       "nsec1" + "q" * 58,
                       "PrivateKey = " + "A" * 43 + "=",
-                      "PresharedKey = " + "B" * 43 + "="):
+                      "PresharedKey = " + "B" * 43 + "=",
+                      "xprv" + "A" * 107,
+                      "zprv" + "A" * 107,
+                      "tprv" + "A" * 107):
             with tempfile.TemporaryDirectory() as tmp:
                 root = make_repo(
                     tmp, readme=GOOD_README + "\n" + extra)
@@ -4578,7 +4581,9 @@ class TestReadmeEncryptedBlockSecrets(unittest.TestCase):
         for extra in ("age1" + "q" * 58,
                       "npub1" + "q" * 58,
                       "PublicKey = " + "C" * 43 + "=",
-                      "PrivateKey = <your-private-key>"):
+                      "PrivateKey = <your-private-key>",
+                      "xpub" + "A" * 107,
+                      "zpub" + "A" * 107):
             with tempfile.TemporaryDirectory() as tmp:
                 root = make_repo(
                     tmp, readme=GOOD_README + "\n" + extra)

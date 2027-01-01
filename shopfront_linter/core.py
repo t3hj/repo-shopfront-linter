@@ -1950,6 +1950,21 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                        "Update the README version claim.")
 
 
+def _normalise_repo(repo: str) -> str:
+    # owner/name arrives as a URL or an SSH remote as often
+    # as bare: every other form read as a badge pointing at
+    # the wrong repository. ssh://git@github.com/owner/name
+    # is the same remote; unstripped, every own-repo badge
+    # flagged as wrong.
+    repo = repo.strip().strip("/")
+    repo = re.sub(r"^(?:https?://)?(?:www\.)?github\.com/",
+                  "", repo, flags=re.I)
+    repo = re.sub(r"^git@github\.com:", "", repo, flags=re.I)
+    repo = re.sub(r"^(?:ssh|git)://(?:git@)?github\.com/",
+                  "", repo, flags=re.I)
+    return repo.removesuffix(".git").strip("/")
+
+
 def check_badges(readme_text: str, report: Report, metadata: dict):
     report.ran("badges.repo", "badges.ci")
     # A badge quoted in a code block is documentation, not a
@@ -1999,19 +2014,7 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
         url = definitions.get((label or alt).strip().lower())
         if url:
             badges.append(url)
-    repo = (metadata.get("repo") or "").strip().strip("/")
-    # owner/name arrives as a URL or an SSH remote as often as
-    # bare: every other form read as a badge pointing at the
-    # wrong repository.
-    repo = re.sub(r"^(?:https?://)?(?:www\.)?github\.com/", "", repo,
-                  flags=re.I)
-    repo = re.sub(r"^git@github\.com:", "", repo, flags=re.I)
-    # ssh://git@github.com/owner/name is the same remote;
-    # unstripped, every own-repo badge flagged as wrong.
-    repo = re.sub(
-        r"^(?:ssh|git)://(?:git@)?github\.com/", "", repo,
-        flags=re.I)
-    repo = repo.removesuffix(".git").strip("/")
+    repo = _normalise_repo(metadata.get("repo") or "")
     ci_hosts = {"github.com", "img.shields.io", "codecov.io",
                 "circleci.com", "dl.circleci.com",
                 "travis-ci.com", "travis-ci.org",
@@ -2257,6 +2260,27 @@ def _validate_metadata(metadata: dict):
             and all(isinstance(item, str) for item in topics)):
         raise ValueError(
             "metadata 'topics' must be a string or a list of strings")
+    # A repo that is not owner/name ("noslash", "a/b/c",
+    # a pasted URL) was accepted and then compared against
+    # badge targets as if it were one: every badge read as
+    # another repository's, or the check meant nothing.
+    repo = _normalise_repo(metadata.get("repo", ""))
+    if repo and not re.fullmatch(
+            r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?"
+            r"/[A-Za-z0-9._-]{1,100}", repo):
+        raise ValueError(
+            "metadata 'repo' must look like owner/name")
+    # A lone surrogate from a JSON escape ("\ud800") rode
+    # into finding text and crashed the report print with
+    # a codec error instead of naming the bad input.
+    values = [metadata.get(key, "")
+              for key in ("description", "homepage", "repo")]
+    values += [topics] if isinstance(topics, str) else topics
+    if any(isinstance(value, str) and any(
+            0xD800 <= ord(char) <= 0xDFFF for char in value)
+           for value in values):
+        raise ValueError(
+            "metadata text holds a lone surrogate")
 
 
 def lint(root, metadata=None, today=None, disabled=()):
@@ -2309,6 +2333,7 @@ def _plain(text) -> str:
     cleaned = "".join(
         char for char in str(text)
         if ord(char) >= 0x20 and ord(char) != 0x7F
+        and not 0xD800 <= ord(char) <= 0xDFFF
         and not 0x202A <= ord(char) <= 0x202E
         and not 0x2066 <= ord(char) <= 0x2069
         # Invisible format/tag characters make the finding

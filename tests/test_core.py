@@ -1658,5 +1658,21 @@ class TestPathologicalReadme(unittest.TestCase):
         self.assertIsNotNone(report)
 
 
+class TestReadmeWildcardLoopback(unittest.TestCase):
+    def test_loopback_aliases_flagged_in_readme_too(self):
+        # The homepage check refused wildcard-DNS loopback,
+        # but the same URL in the README published silently.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in ("https://lvh.me/", "https://sub.lvh.me/",
+                    "https://localtest.me/", "https://vcap.me/",
+                    "https://127-0-0-1.sslip.io/",
+                    "https://192.168.1.1.nip.io/",
+                    "https://10-0-0-1.traefik.me/"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in ("https://example.org/demo",
+                    "https://8-8-8-8.sslip.io/"):
+            self.assertIsNone(_unsafe_link_reason(url), url)
+
+
 if __name__ == "__main__":
     unittest.main()

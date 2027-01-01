@@ -989,12 +989,27 @@ def _unsafe_link_reason(target: str):
             r"\.(?:sql|sqlite3?|dump)(?:\.gz)?)"
             r"(?:$|[?#])", unquote(parts.path)):
         return "embedded credentials"
+    # Wildcard-DNS loopback resolves to the reader's own
+    # machine: the homepage check already refuses
+    # lvh.me/localtest.me/vcap.me and the embedded-IP
+    # nip.io/sslip.io/traefik.me forms, but the same URL
+    # pasted into the README published in silence.
     if host in ("localhost", "localhost.localdomain") \
             or host.endswith((".localhost", ".local",
                               ".internal", ".test", ".invalid",
                               ".example", ".lan", ".corp",
                               ".home", ".arpa")) \
-            or _is_private_ip(host):
+            or _is_private_ip(host) \
+            or host in ("lvh.me", "localtest.me", "vcap.me") \
+            or host.endswith((".lvh.me", ".localtest.me",
+                              ".vcap.me")) \
+            or (host.endswith((".nip.io", ".sslip.io",
+                               ".traefik.me"))
+                and any(_is_private_ip(candidate)
+                        for candidate in re.findall(
+                            r"\d{1,3}(?:[.-]\d{1,3}){3}", host)
+                        for candidate in
+                        [candidate.replace("-", ".")])):
         return "a localhost or private address"
     return None
 

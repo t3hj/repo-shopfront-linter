@@ -445,7 +445,7 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp)
             report = lint(root, metadata=GOOD_META, today=TODAY)
-            self.assertEqual(report.checks_run, 26)
+            self.assertEqual(report.checks_run, 27)
             disabled = lint(root, metadata=GOOD_META, today=TODAY,
                             disabled=["licence.exists",
                                       "social-preview.size"])
@@ -1390,6 +1390,36 @@ class TestMoreLicences(unittest.TestCase):
                 self.assertNotIn(
                     "licence.recognised",
                     [f.check for f in report.findings], licence)
+
+
+class TestUnsafeReadmeLinks(unittest.TestCase):
+    def test_credential_localhost_and_script_links_flagged(self):
+        # The homepage checks refused these in the sidebar;
+        # pasted into the README they published in silence.
+        for link in (
+                "https://user:hunter2secret@example.org/x",
+                "https://example.org/x?token=abc123secret",
+                "https://example.org/reset/abc123secretvalue",
+                "http://localhost:8000/admin",
+                "http://192.168.1.1/admin",
+                "http://2130706433/admin",
+                "[click](javascript:alert(1))",
+                "[file](file:///etc/passwd)"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + link + "\n")
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn(
+                    "readme.unsafe-links",
+                    [f.check for f in report.findings], link)
+                # The credential is never quoted back.
+                self.assertNotIn(
+                    "hunter2secret",
+                    " ".join(f.message for f in report.findings))
+                self.assertNotIn(
+                    "abc123secret",
+                    " ".join(f.message for f in report.findings))
 
 
 if __name__ == "__main__":

@@ -22,7 +22,8 @@ SEVERITIES = ("error", "warning", "info")
 KNOWN_CHECKS = frozenset({
     "readme.exists", "readme.title", "readme.length", "readme.install",
     "readme.example", "readme.licence", "readme.placeholder",
-    "readme.image-alt", "readme.local-links", "stale.year",
+    "readme.image-alt", "readme.local-links",
+    "readme.unsafe-links", "stale.year",
     "stale.version-claim", "licence.exists", "licence.recognised",
     "licence.year", "metadata.description", "metadata.topics",
     "metadata.homepage", "stale.version-mismatch", "badges.repo",
@@ -747,8 +748,55 @@ def _heading_slugs(text: str):
     return slugs
 
 
+def _unsafe_link_reason(target: str):
+    """Why a README link is unsafe to publish, or None.
+
+    The homepage checks already refuse credentials and
+    localhost in the sidebar; the same URL pasted into the
+    README published in silence, as did javascript:/file:
+    links. The target is never quoted back: it may carry
+    the credential being flagged."""
+    lowered = target.strip().lower()
+    if lowered.startswith(("javascript:", "vbscript:", "file:",
+                           "data:text/html")):
+        return "a script or local-file scheme"
+    if not lowered.startswith(("http://", "https://", "//")):
+        return None
+    try:
+        parts = urlsplit(target if not target.startswith("//")
+                         else "https:" + target)
+        host = (parts.hostname or "").lower().rstrip(".")
+    except ValueError:
+        return None
+    if parts.username or parts.password:
+        return "embedded credentials"
+    credential_text = unquote(
+        "?" + parts.query + "#" + parts.fragment
+        + ";" + parts.path)
+    if re.search(
+            r"(?i)(?:^|[?&#;/])(?:api[_-]?key|access[_-]?token|"
+            r"refresh[_-]?token|client[_-]?secret|auth|token|"
+            r"secret|password|passwd|pwd|signature|sig|code|"
+            r"key|session|sessionid|otp|credential|"
+            r"private[_-]?key|auth[_-]?token|id[_-]?token|"
+            r"product[_-]?key|access[_-]?code|invite[_-]?code|"
+            r"seed[_-]?phrase|mnemonic)=", credential_text) \
+            or re.search(
+                r"(?i)/(?:webhooks?|hooks|magic|reset-password|"
+                r"password-reset|reset|verify|verify-email|"
+                r"invite|share|download)/[A-Za-z0-9._-]{12,}",
+                parts.path):
+        return "embedded credentials"
+    if host in ("localhost", "localhost.localdomain") \
+            or host.endswith((".localhost", ".local",
+                              ".internal", ".test", ".invalid")) \
+            or _is_private_ip(host):
+        return "a localhost or private address"
+    return None
+
+
 def _check_local_links(root: Path, readme: Path, text: str, report: Report):
-    report.ran("readme.local-links")
+    report.ran("readme.local-links", "readme.unsafe-links")
     # Inline links and images, reference-style definitions, and raw
     # HTML href/src. A broken demo image is the first thing a visitor
     # sees, so images count exactly like links here. The
@@ -795,6 +843,20 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
             url = candidate.strip().split()
             if url and not url[0].startswith("data:"):
                 targets.append(url[0])
+    # Bare URLs in prose publish exactly like linked ones.
+    targets += re.findall(r"https?://[^\s<>\"')]+", text)
+    unsafe = {}
+    for target in set(targets):
+        reason = _unsafe_link_reason(target)
+        if reason:
+            unsafe.setdefault(reason, 0)
+            unsafe[reason] += 1
+    for reason, count in sorted(unsafe.items()):
+        report.add(
+            "readme.unsafe-links", "warning",
+            f"README links carry {reason} ({count} link(s))",
+            "Remove the credential or local address from "
+            "the README.")
     broken = []
     own_slugs = None
     for target in targets:

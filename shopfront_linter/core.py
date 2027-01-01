@@ -966,7 +966,9 @@ def _unsafe_link_reason(target: str):
                               ".localhost.run", ".lhr.life",
                               ".localxpose.io", ".loclx.io",
                               ".tunnelmole.net", ".telebit.io",
-                              ".portmap.io", ".tunnelto.dev")):
+                              ".portmap.io", ".tunnelto.dev",
+                              ".cpolar.io", ".natapp.cc",
+                              ".instatunnel.my")):
         # Teams and Telegram webhook/bot URLs are posting
         # credentials in path form, like Slack/Discord.
         return "embedded credentials"
@@ -998,6 +1000,15 @@ def _unsafe_link_reason(target: str):
             # ?session_token=, ?reset_token= and
             # ?x-api-key= published beside ?token=.
             r"private[_-]?token|secret[_-]?key|"
+            # Camel-case compounds are the same credential:
+            # ?signingKey=, ?masterKey=, ?licenseKey=,
+            # ?hashedPassword= and ?passwordHash= published
+            # beside ?private_key=. publicKey/sortKey stay.
+            r"(?:signing|master|encryption|decryption|"
+            r"licen[cs]e|activation|deploy|app|application|"
+            r"client|server|auth|shared|product|serial|"
+            r"subscription|registration)[_-]?key|"
+            r"[a-z]+password|password(?:hash|digest)|"
             r"session[_-]?(?:token|key)|remember[_-]?token|"
             r"reset[_-]?token|confirmation[_-]?token|"
             r"access[_-]?key|api[_-]?secret|app[_-]?secret|"
@@ -1036,8 +1047,11 @@ def _unsafe_link_reason(target: str):
             r"(?:config|credentials)|\.aws/credentials|"
             r"\.netrc|\.git-credentials|wp-config\.php|"
             r"id_(?:rsa|dsa|ecdsa|"
-            r"ed25519)|[^/]+\.(?:pem|key|p12|pfx)|"
-            r"credentials\.json|service[-_]?account[^/]*"
+            r"ed25519)|[^/]+\.(?:pem|key|p12|pfx|ppk|kdbx|"
+            r"keystore|jks|p8)|"
+            r"[^/]*credentials\.json|"
+            r"credentials\.tfrc\.json|"
+            r"service[-_]?account[^/]*"
             # The other credential files publish the same
             # way: .npmrc/.pypirc/auth.json/.htpasswd/.envrc
             # carry registry and basic-auth secrets, a
@@ -1052,7 +1066,16 @@ def _unsafe_link_reason(target: str):
             r"\.kube/config|\.docker/config\.json|"
             r"wp-config\.php\.(?:bak|backup|old|save|swp|orig)|"
             r"(?:backup|dump|database|db)[^/]*"
-            r"\.(?:sql|sqlite3?|dump)(?:\.gz)?|"
+            r"\.(?:sql|sqlite3?|dump|bak|rdb|bson)(?:\.gz)?|"
+            # A .pgpass/.my.cnf, the gh CLI hosts file, a
+            # Vault token file, a wallet/keychain/password
+            # store and the cloud CLI credential files
+            # publish the same way.
+            r"\.pgpass|\.my\.cnf|\.config/gh/hosts\.yml|"
+            r"\.vault-token|wallet\.dat|keystore\.json|"
+            r"\.oci/config|\.boto|\.s3cfg|\.curlrc|"
+            r"[^/]+\.keychain(?:-db)?|"
+            r"\.password-store/[^?#]+|"
             # A Terraform state file holds secrets in
             # plaintext, a .terraformrc/.dockercfg holds
             # registry credentials, and .gnupg/.azure/
@@ -1079,9 +1102,12 @@ def _unsafe_link_reason(target: str):
                               ".example", ".lan", ".corp",
                               ".home", ".arpa")) \
             or _is_private_ip(host) \
-            or host in ("lvh.me", "localtest.me", "vcap.me") \
+            or host in ("lvh.me", "localtest.me", "vcap.me",
+                        "localhost.direct", "backloop.dev") \
             or host.endswith((".lvh.me", ".localtest.me",
-                              ".vcap.me")) \
+                              ".vcap.me", ".localhost.direct",
+                              ".backloop.dev", ".xip.io",
+                              ".localcan.dev")) \
             or (host.endswith((".nip.io", ".sslip.io",
                                ".traefik.me"))
                 and any(_is_private_ip(candidate)
@@ -1608,8 +1634,11 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                       "vcap.me",
                       "localhost.localdomain") \
                 or host.endswith(".localdomain") \
+                or host in ("localhost.direct", "backloop.dev") \
                 or host.endswith((".lvh.me", ".localtest.me",
-                                  ".vcap.me")) \
+                                  ".vcap.me", ".localhost.direct",
+                                  ".backloop.dev", ".xip.io",
+                                  ".localcan.dev")) \
                 or (host.endswith((".nip.io", ".sslip.io",
                                    ".traefik.me"))
                     and any(_is_private_ip(candidate)

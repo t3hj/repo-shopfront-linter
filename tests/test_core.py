@@ -1776,5 +1776,50 @@ class TestReadmeConnectionStrings(unittest.TestCase):
                     "data:image/png;base64,iVBORw0KGgo="):
             self.assertIsNone(_unsafe_link_reason(url), url)
 
+    def test_more_credential_files_tunnels_and_camel_keys(self):
+        # .pgpass, the gh hosts file, a Vault token, a
+        # PuTTY/KeePass/Apple key, a wallet and a keychain
+        # published like a linked .env; cpolar/natapp
+        # tunnels and localhost.direct/backloop loopback
+        # beside ngrok/lvh.me; ?signingKey= and
+        # ?hashedPassword= beside ?private_key=.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in (
+                "https://example.org/.pgpass",
+                "https://example.org/.my.cnf",
+                "https://example.org/.config/gh/hosts.yml",
+                "https://example.org/.vault-token",
+                "https://example.org/key.ppk",
+                "https://example.org/vault.kdbx",
+                "https://example.org/AuthKey_ABC123.p8",
+                "https://example.org/wallet.dat",
+                "https://example.org/keystore.json",
+                "https://example.org/application_default_"
+                "credentials.json",
+                "https://example.org/.terraform.d/"
+                "credentials.tfrc.json",
+                "https://example.org/.oci/config",
+                "https://example.org/login.keychain-db",
+                "https://example.org/.password-store/email.gpg",
+                "https://example.org/backup.bak",
+                "https://abc.cpolar.io/",
+                "https://abc.natapp.cc/",
+                "https://abc.instatunnel.my/",
+                "https://app.localhost.direct/",
+                "https://app.backloop.dev/",
+                "https://127.0.0.1.xip.io/",
+                "https://app.localcan.dev/",
+                "https://example.org/?signingKey=abc123",
+                "https://example.org/?masterKey=abc123",
+                "https://example.org/?licenseKey=abc123",
+                "https://example.org/?hashedPassword=abc123",
+                "https://example.org/?passwordHash=abc123"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in ("https://example.org/?publicKey=abc123",
+                    "https://example.org/?sortKey=name",
+                    "https://example.org/schema.sql",
+                    "https://example.org/.aws/config"):
+            self.assertIsNone(_unsafe_link_reason(url), url)
+
 if __name__ == "__main__":
     unittest.main()

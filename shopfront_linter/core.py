@@ -801,7 +801,7 @@ def check_readme(root: Path, report: Report, today: date):
     title_candidates = (
         re.findall(r"^#\s+(.*)$", prose_only, re.M)
         + re.findall(r"^(\S[^\n]*)\n=+\s*$", prose_only, re.M)
-        + re.findall(r"<h1\b[^>]{0,2000}>(.{0,500}?)</h1>", prose_only,
+        + re.findall(r"<h1\b(?:(?!<h1\b)[^>]){0,2000}>(.{0,500}?)</h1>", prose_only,
                      re.I | re.S))
     if not any(any(char.isalnum() for char in _visible(candidate))
                for candidate in title_candidates):
@@ -885,21 +885,21 @@ def check_readme(root: Path, report: Report, today: date):
     alts = [alt for alt, _src in
             re.findall(r"!\[([^\]]{0,500})\]\(([^)]{1,2000})\)", prose)]
     alts += re.findall(r"!\[([^\]]{0,500})\]\[[^\]]{0,500}\]", prose)
-    html_images = re.findall(r"<img\b[^>]{0,2000}>", prose, re.I)
+    html_images = re.findall(r"<img\b(?:(?!<img\b)[^>]){0,2000}>", prose, re.I)
     # An <input type="image"> and an image-map <area> are
     # images to a screen reader too; neither carried alt
     # text in the check.
     html_images += [
-        tag for tag in re.findall(r"<input\b[^>]{0,2000}>", prose, re.I)
-        if re.search(r"""\btype\s*=\s*["']?image\b""", tag, re.I)]
-    html_images += re.findall(r"<area\b[^>]{0,2000}>", prose, re.I)
+        tag for tag in re.findall(r"<input\b(?:(?!<input\b)[^>]){0,2000}>", prose, re.I)
+        if re.search(r"""\stype\s*=\s*["']?image\b""", tag, re.I)]
+    html_images += re.findall(r"<area\b(?:(?!<area\b)[^>]){0,2000}>", prose, re.I)
     html_alts = []
     for tag in html_images:
         # An unquoted alt=logo is alt text a screen reader
         # reads; only the quoted forms counted, so it
         # flagged as empty.
         match = re.search(
-            r"""\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]{1,2000}))""",
+            r"""\salt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]{1,2000}))""",
             tag, re.I)
         html_alts.append(
             (match.group(1) or match.group(2)
@@ -952,7 +952,7 @@ def _heading_slugs(text: str):
                 and re.fullmatch(r"=+|-+", doc_lines[i + 1].strip()):
             add(line)
     for anchor in re.findall(
-            r"""<(?:a|h[1-6])\b[^>]{0,2000}\b(?:id|name)=["']([^"']{1,2000})["']""",
+            r"""<(?:a|h[1-6])\b(?:(?!<(?:a|h[1-6])\b)[^>]){0,2000}\s(?:id|name)\s*=\s*["']([^"']{1,2000})["']""",
             text, re.I):
         slugs.add(anchor)
     return slugs
@@ -1615,28 +1615,33 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     targets += re.findall(r"^\s{0,3}\[(?!\^)[^\]]{1,500}\]:\s*(\S+)", text, re.M)
     # Embedded content loads a local file exactly like an
     # image: a broken iframe/audio/form target passed.
+    # The tag scan stops at the next tag opener: [^>]{0,2000}
+    # backtracked a character at a time from every unclosed
+    # "<img ", and a README of them hung the lint. The
+    # attribute is whitespace-anchored with optional spaces
+    # around "=": data-src= matched as src (a lazy-load
+    # placeholder counted as the loaded image, and as a CI
+    # badge), while src = "x" with spaces matched nothing.
     targets += re.findall(
-        r"""<(?:a|img|iframe|embed|audio|video|source|track|"""
-        r"""input|form|link|script|object|area|blockquote|"""
-        r"""q|del|ins|button|use|image)\b[^>]{0,2000}"""
-        r"""\b(?:href|xlink:href|src|poster|action|data|cite|"""
-        r"""formaction)=["']([^"']{1,2000})["']""",
+        r"<" + "(?:a|img|iframe|embed|audio|video|source|track|input|form|link|script|object|area|blockquote|q|del|ins|button|use|image)" + r"\b"
+        + r"(?:(?!<(?:a|img|iframe|embed|audio|video|source|track|input|form|link|script|object|area|blockquote|q|del|ins|button|use|image)\b)[^>]){0,2000}"
+        + r"\s(?:href|xlink:href|src|poster|action|data|cite|"
+        r"formaction)\s*=\s*[\"']([^\"']{1,2000})[\"']",
         text, re.I)
     # An unquoted href/src, a srcset candidate and a video
     # poster load the same local file a quoted src does;
     # each broken one passed as no link at all.
     targets += re.findall(
-        r"<(?:a|img|iframe|embed|audio|video|source|track|"
-        r"input|form|link|script|object|area|blockquote|"
-        r"q|del|ins|button|use|image)\b[^>]{0,2000}"
-        r"\b(?:href|xlink:href|src|poster|action|data|cite|"
-        r"formaction)=(?!['\"])([^\s>]{1,2000})",
+        r"<" + "(?:a|img|iframe|embed|audio|video|source|track|input|form|link|script|object|area|blockquote|q|del|ins|button|use|image)" + r"\b"
+        + r"(?:(?!<(?:a|img|iframe|embed|audio|video|source|track|input|form|link|script|object|area|blockquote|q|del|ins|button|use|image)\b)[^>]){0,2000}"
+        + r"\s(?:href|xlink:href|src|poster|action|data|cite|"
+        r"formaction)\s*=\s*(?!['\"])([^\s>]{1,2000})",
         text, re.I)
     targets += re.findall(
-        r"""<(?:img|source|video)\b[^>]{0,2000}\bposter=["']([^"']{1,2000})["']""",
+        r"""<(?:img|source|video)\b(?:(?!<(?:img|source|video)\b)[^>]){0,2000}\sposter\s*=\s*["']([^"']{1,2000})["']""",
         text, re.I)
     for srcset in re.findall(
-            r"""<(?:img|source)\b[^>]{0,2000}\bsrcset=["']([^"']{1,2000})["']""",
+            r"""<(?:img|source)\b(?:(?!<(?:img|source)\b)[^>]){0,2000}\ssrcset\s*=\s*["']([^"']{1,2000})["']""",
             text, re.I):
         for candidate in srcset.split(","):
             url = candidate.strip().split()
@@ -1858,7 +1863,7 @@ def check_licence(root: Path, report: Report, today: date):
                 or "(c)" in line.lower()) and re.search(
                     r"(?i)\b(?:your name|your_name|full ?name|"
                     r"name here|holder name)\b"
-                    r"|<[^>]{0,2000}name[^>]{0,2000}>|\[[^\]]{0,500}name[^\]]{0,500}\]",
+                    r"|<(?:(?!<)[^>]){0,2000}name(?:(?!<)[^>]){0,2000}>|\[[^\]]{0,500}name[^\]]{0,500}\]",
                     line):
             report.add(
                 "licence.holder", "warning",
@@ -2231,11 +2236,11 @@ def check_badges(readme_text: str, report: Report, metadata: dict,
     # An HTML <img> badge is the same badge; only the
     # Markdown form was read.
     badges += re.findall(
-        r"""<img\b[^>]{0,2000}\bsrc=["'](https?://[^"']{1,2000})["']""",
+        r"""<img\b(?:(?!<img\b)[^>]){0,2000}\ssrc\s*=\s*["'](https?://[^"']{1,2000})["']""",
         readme_text, re.I)
     # An unquoted src is the same badge to a browser.
     badges += re.findall(
-        r"<img\b[^>]{0,2000}\bsrc=(https?://[^\s>]{1,2000})",
+        r"<img\b(?:(?!<img\b)[^>]){0,2000}\ssrc\s*=\s*(https?://[^\s>]{1,2000})",
         readme_text, re.I)
     # A srcset-only badge renders the same image; each
     # candidate URL is a badge a visitor loads. A
@@ -2243,10 +2248,10 @@ def check_badges(readme_text: str, report: Report, metadata: dict,
     # again and was invisible to both badge checks, as was
     # a plain <source src=...>.
     badges += re.findall(
-        r"""<source\b[^>]{0,2000}\bsrc=["'](https?://[^"']{1,2000})["']""",
+        r"""<source\b(?:(?!<source\b)[^>]){0,2000}\ssrc\s*=\s*["'](https?://[^"']{1,2000})["']""",
         readme_text, re.I)
     for srcset in re.findall(
-            r"""<(?:img|source)\b[^>]{0,2000}\bsrcset=["']([^"']{1,2000})["']""",
+            r"""<(?:img|source)\b(?:(?!<(?:img|source)\b)[^>]){0,2000}\ssrcset\s*=\s*["']([^"']{1,2000})["']""",
             readme_text, re.I):
         for candidate in srcset.split(","):
             url = candidate.strip().split()
@@ -2275,8 +2280,8 @@ def check_badges(readme_text: str, report: Report, metadata: dict,
             readme_text, re.I):
         badge_links[image] = link
     for link, image in re.findall(
-            r"""<a\b[^>]{0,2000}\bhref=["'](https?://[^"']{1,2000})["']"""
-            r"""[^>]{0,2000}>\s*<img\b[^>]{0,2000}\bsrc=["']"""
+            r"""<a\b(?:(?!<a\b)[^>]){0,2000}\shref\s*=\s*["'](https?://[^"']{1,2000})["']"""
+            r"""(?:(?!<(?:a|img)\b)[^>]){0,2000}>\s*<img\b(?:(?!<img\b)[^>]){0,2000}\ssrc\s*=\s*["']"""
             r"""(https?://[^"']{1,2000})["']""",
             readme_text, re.I):
         badge_links[image] = link

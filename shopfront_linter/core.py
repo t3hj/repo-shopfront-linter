@@ -909,7 +909,26 @@ def _unsafe_link_reason(target: str):
                            "ms-calculator:", "calculator:",
                            "ms-screenclip:", "ms-search:",
                            "ms-actioncenter:",
-                           "ms-availablenetworks:")):
+                           "ms-availablenetworks:",
+                           # The other browser wrappers and
+                           # extension/devtools schemes re-open
+                           # local pages the same way, and
+                           # livescript/mocha are javascript:
+                           # under their old names. feed: wraps
+                           # whatever URL follows it.
+                           "googlechrome:", "firefox:", "edge:",
+                           "ms-edge:", "devtools:",
+                           "livescript:", "mocha:", "feed:",
+                           "onenote:")):
+        return "a script or local-file scheme"
+    # Every ms-* scheme opens a Windows app or setting
+    # (ms-teams:, ms-windows-store:, ms-photos:,
+    # ms-officecmd:ofe|u|https://...), and every
+    # *-extension: scheme reaches inside a browser
+    # extension; naming them one by one left the next
+    # spelling publishing beside ms-settings:.
+    if re.match(r"(?:ms-[a-z][a-z0-9-]*|"
+                r"[a-z][a-z0-9-]*-extension):", lowered):
         return "a script or local-file scheme"
     # An editor scheme pointing at a local path opens
     # the reader's filesystem (vscode://file/etc/passwd,
@@ -932,6 +951,24 @@ def _unsafe_link_reason(target: str):
                 r"(?://)?(?:file[:/]|open\?file=|open\?url=file:|"
                 r"core/open/file\?filename=|"
                 r"[^?\s]*\?[^ \s]*\bpath=/)", lowered):
+        return "a script or local-file scheme"
+    # The next editor fork spells it the same way, so the
+    # shape is the flag, not the name: any scheme pointing
+    # at file:/ or carrying an absolute local path in a
+    # file/path/filename parameter opens the reader's
+    # filesystem (kiro://file/..., fleet://open?file=/...,
+    # obsidian://open?path=/..., mvim://open?url=file:...).
+    # A relative vault note (obsidian://open?file=note)
+    # and an extension/marketplace link stay clean.
+    decoded = unquote(lowered)
+    if re.match(r"[a-z][a-z0-9+.-]*:(?://)?file[:/]",
+                decoded) or (
+            re.match(r"[a-z][a-z0-9+.-]*:", decoded)
+            and not decoded.startswith(
+                ("http:", "https:", "ws:", "wss:", "ftp:"))
+            and re.search(
+                r"[?&](?:file|path|filename|url)="
+                r"(?:file:|/|[a-z]:[\\/]|~/)", decoded)):
         return "a script or local-file scheme"
     # A ws/wss/ftp URL carries the same credentials and
     # localhost as https: "ws://localhost:8080" and
@@ -1942,39 +1979,63 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
         # (and satisfied the build-status check) because the
         # patterns matched a substring anywhere in the URL.
         parts = urlsplit(url)
-        host = (parts.hostname or "").lower()
+        # A trailing dot and a www. prefix are the same
+        # host to a browser: github.com./other/proj/... and
+        # www.github.com/other/proj/... evaded the
+        # wrong-repository check entirely, and an own-repo
+        # badge in that spelling read as no CI at all.
+        host = (parts.hostname or "").lower().rstrip(".")
+        host = host.removeprefix("www.")
         path = unquote(parts.path)
         # The path must be the service's CI badge shape,
         # not merely contain its vocabulary: a static
         # shields badge labelled "actions-passing" and a
         # github.com blob link to docs/actions.md both
         # satisfied the build-status check with no build
-        # behind them, as did any codecov.io page.
+        # behind them, as did any codecov.io page. An
+        # incomplete shape is the same spoof: the actions
+        # page itself, a shields status with no workflow
+        # behind it, and codecov/coveralls/circleci paths
+        # naming no repository all counted as build status.
         ci_shapes = {
-            "github.com": r"/[\w.-]+/[\w.-]+/actions(?:/|$)",
+            "github.com": (
+                r"/[\w.-]+/[\w.-]+/actions/workflows/"
+                r"[^/]+/badge\.svg(?:[/?#]|$)"),
             "img.shields.io": (
                 r"/github/(?:actions/workflow/status|"
-                r"workflow/status)/"),
-            "codecov.io": r"/gh/",
-            "circleci.com": r"/(?:gh|pipelines/github)/",
-            "dl.circleci.com": r"/status-badge/img/gh/",
+                r"workflow/status)/[\w.-]+/[\w.-]+/[^/]+"),
+            "codecov.io": r"/gh/[\w.-]+/[\w.-]+(?:\.svg|/|$)",
+            "circleci.com": (
+                r"/(?:gh|pipelines/github)/"
+                r"[\w.-]+/[\w.-]+(?:\.svg|/|$)"),
+            "dl.circleci.com": (
+                r"/status-badge/img/gh/"
+                r"[\w.-]+/[\w.-]+(?:\.svg|/|$)"),
             "travis-ci.com": r"/[\w.-]+/[\w.-]+(?:\.svg|/|$)",
             "travis-ci.org": r"/[\w.-]+/[\w.-]+(?:\.svg|/|$)",
             "app.travis-ci.com": r"/[\w.-]+/[\w.-]+(?:\.svg|/|$)",
-            "coveralls.io": r"/(?:repos/)?github/",
+            "coveralls.io": (
+                r"/(?:repos/)?github/"
+                r"[\w.-]+/[\w.-]+(?:\.svg|/|$)"),
         }
         if host in ci_hosts and re.match(
                 ci_shapes[host], path, re.I):
             has_ci = True
+        # Case is spelling in the path too: an uppercase
+        # /ACTIONS/ or /GH/ counted as CI (the shape check
+        # is case-insensitive) while the wrong-repository
+        # match below it was not, so the badge satisfied
+        # the check and named another repo in silence.
         match = None
         if host == "github.com":
             match = re.match(
-                r"/([\w.-]+/[\w.-]+)/actions", path)
+                r"/([\w.-]+/[\w.-]+)/actions", path, re.I)
         elif host == "img.shields.io":
             match = (
                 re.match(
                     r"/github/(?:actions/workflow/status|"
-                    r"workflow/status)/([\w.-]+/[\w.-]+)/", path)
+                    r"workflow/status)/([\w.-]+/[\w.-]+?)"
+                    r"(?:[/?#]|$)", path, re.I)
                 # A shields metric badge names its repository
                 # too; a trailing .svg is the image format,
                 # not part of the repo name (own-repo
@@ -1984,7 +2045,7 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                     r"pulls|license|downloads|last-commit|"
                     r"repo-size|release|v/release|"
                     r"languages/top)/([\w.-]+/[\w.-]+?)"
-                    r"(?:\.svg)?(?:[/?#]|$)", path))
+                    r"(?:\.svg)?(?:[/?#]|$)", path, re.I))
         elif host == "codecov.io":
             # The plain badge URL ends at the repo name
             # (…/gh/owner/repo.svg): requiring a trailing
@@ -1992,22 +2053,26 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
             # the commonest form.
             match = re.match(
                 r"/gh/([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)",
-                path)
+                path, re.I)
         elif host == "circleci.com":
             match = re.match(
                 r"/(?:gh|pipelines/github)/"
-                r"([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)", path)
+                r"([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)",
+                path, re.I)
         elif host == "dl.circleci.com":
             match = re.match(
                 r"/status-badge/img/gh/"
-                r"([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)", path)
+                r"([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)",
+                path, re.I)
         elif host in ("travis-ci.com", "travis-ci.org",
                       "app.travis-ci.com"):
             match = re.match(
-                r"/([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)", path)
+                r"/([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)",
+                path, re.I)
         elif host == "coveralls.io":
             match = re.match(
-                r"/(?:repos/)?github/([\w.-]+/[\w.-]+)/", path)
+                r"/(?:repos/)?github/([\w.-]+/[\w.-]+?)"
+                r"(?:\.svg|[/?#]|$)", path, re.I)
         if match and repo and match.group(1).lower() != repo.lower():
             report.add("badges.repo", "error",
                        f"CI badge points at {match.group(1)}, not {repo}",

@@ -3280,7 +3280,37 @@ def _script_can_fail(script, root=None, _depth=0):
         if folded == text:
             break
         text = folded
+    # A subshell or a shell wrapper is read by what runs
+    # inside it: "(exit 0; pytest)", "(pytest || true)"
+    # and "bash -c 'pytest || true'" counted as CI that
+    # can fail, because the outer command was unknown
+    # and unknown counted. Fold each to a placeholder
+    # that counts exactly when the inner script can.
+    if _depth <= 5:
+        def _inner_counts(inner):
+            return "pytest" if _script_can_fail(
+                inner, root, _depth + 1) else "true"
+
+        for _ in range(5):
+            folded = re.sub(
+                r"\b(?:bash|sh|zsh)(?:\s+-\w+)*\s+-c\s+"
+                r"(['\"])(.*?)\1",
+                lambda m: _inner_counts(m.group(2)),
+                text, flags=re.S)
+            folded = re.sub(
+                r"\beval\s+(['\"])(.*?)\1",
+                lambda m: _inner_counts(m.group(2)),
+                folded, flags=re.S)
+            folded = re.sub(
+                r"\(([^()]*)\)",
+                lambda m: _inner_counts(m.group(1))
+                if m.group(1).strip() else "()",
+                folded)
+            if folded == text:
+                break
+            text = folded
     set_plus_e = False
+    err_trap = False
     last_counts = False
     terminated = False
 
@@ -3299,6 +3329,8 @@ def _script_can_fail(script, root=None, _depth=0):
         if re.fullmatch(noop, segment) \
                 or re.fullmatch(collect_only, segment) \
                 or _indirect_noop(segment, root, _depth):
+            return False
+        if re.match(r"trap\b", segment):
             return False
         if re.fullmatch(r"(?:true|:)(?:\s+[^&|]*)?",
                         segment):
@@ -3361,7 +3393,24 @@ def _script_can_fail(script, root=None, _depth=0):
             else:
                 last_counts = False
             continue
-        counts = separator != "&" and _part_counts(part)
+        # "trap 'exit 0' ERR; pytest" exits 0 on the
+        # first failure (an EXIT trap the same), so no
+        # later command can fail the step until the
+        # trap is removed. It counted as CI beside
+        # "pytest || true".
+        if re.fullmatch(
+                r"trap\s+(['\"])exit\s+0\1\s+"
+                r"(?:ERR|EXIT)", part):
+            err_trap = True
+            last_counts = False
+            continue
+        if re.fullmatch(
+                r"trap\s+(?:-|''|\"\")\s+(?:ERR|EXIT)",
+                part):
+            err_trap = False
+            continue
+        counts = separator != "&" and not err_trap \
+            and _part_counts(part)
         if counts and not set_plus_e:
             return True
         last_counts = counts
@@ -3436,24 +3485,42 @@ def check_community_files(root: Path, report: Report):
         value = trigger.group(1).strip()
         if value in ("[]", "{}", "null", "~"):
             return False
-        # A manual-only or nightly-only trigger never
-        # gates a change: "on: workflow_dispatch" and
-        # "on: schedule" counted as CI present beside a
-        # badge that only moves when somebody remembers
-        # to run it. A reusable workflow ("workflow_call")
-        # is the same: it runs only when another workflow
-        # calls it, and that caller is the CI. Push or
-        # pull_request beside them is CI.
-        manual = {"workflow_dispatch", "schedule",
-                  "workflow_call"}
+        # Only a trigger that fires on a change gates
+        # it. A manual-only or nightly-only trigger
+        # ("workflow_dispatch", "schedule", a reusable
+        # "workflow_call") never does, and neither does
+        # an event about something else entirely:
+        # "on: [issues]", "on: [release]", "on: [watch]"
+        # and "on: [fork]" all counted as CI present
+        # beside a badge that never moves on a push.
+        # A pull_request filtered to types that never
+        # carry new code ("types: [closed]", "[labeled]")
+        # is the same promise. Push, an unfiltered
+        # pull_request(_target) or merge_group beside
+        # them is CI.
+        gating = {"push", "pull_request",
+                  "pull_request_target", "merge_group"}
+        gating_types = {"opened", "synchronize",
+                        "reopened", "ready_for_review"}
+
+        def _pr_types_neutered(types):
+            return bool(types) and not (
+                set(types) & gating_types)
+
         if value:
-            inline = {
-                token.strip(" \t[]{}\"'").split(":")[0]
-                .strip(" \t[]{}\"'")
-                for token in value.split(",")}
-            inline = {name for name in inline if name}
-            if inline and inline <= manual:
+            inline = set(re.findall(
+                r"(?:^|[\[{,\s])[\"']?([a-z][a-z_]*)"
+                r"[\"']?\s*(?::|,|\]|}|$)", value))
+            if inline and not (inline & gating):
                 return False
+            if inline and not (inline & {"push",
+                                         "merge_group"}):
+                flow_types = re.search(
+                    r"\btypes\s*:\s*\[([^\]]*)\]", value)
+                if flow_types and _pr_types_neutered(
+                        re.findall(r"[a-z_]+",
+                                   flow_types.group(1))):
+                    return False
             # A flow trigger filtered to tags only
             # ("on: {push: {tags: ['v*']}}") runs on
             # releases, never on a branch push or pull
@@ -3634,15 +3701,48 @@ def check_community_files(root: Path, report: Report):
                                     follow):
                                 return True
                 return False
-            def _manual(event_lines):
+            def _gating(event_lines):
                 name = re.match(
                     r"\s*[\"']?([\w-]+)[\"']?\s*:",
                     event_lines[0])
-                return bool(name) and \
-                    name.group(1) in manual
+                if not name or name.group(1) not in gating:
+                    return False
+                if name.group(1) in ("pull_request",
+                                     "pull_request_target"):
+                    types = []
+                    for i, line in enumerate(event_lines):
+                        flow = re.match(
+                            r"\s*types\s*:\s*\[([^\]]*)\]",
+                            line)
+                        if flow:
+                            types.extend(re.findall(
+                                r"[a-z_]+", flow.group(1)))
+                            continue
+                        if re.match(
+                                r"\s*types\s*:\s*(?:#.*)?$",
+                                line):
+                            indent = len(line) - len(
+                                line.lstrip())
+                            for follow in \
+                                    event_lines[i + 1:]:
+                                if not follow.strip():
+                                    continue
+                                if len(follow) - len(
+                                        follow.lstrip()) \
+                                        <= indent:
+                                    break
+                                item = re.match(
+                                    r"\s*-\s*[\"']?"
+                                    r"([a-z_]+)", follow)
+                                if item:
+                                    types.append(
+                                        item.group(1))
+                    if _pr_types_neutered(types):
+                        return False
+                return True
 
-            if not events or all(
-                    _neutered(event) or _manual(event)
+            if not events or not any(
+                    _gating(event) and not _neutered(event)
                     for event in events):
                 return False
         # "jobs: {}" runs nothing, and a bare "jobs:" with no
@@ -3657,7 +3757,10 @@ def check_community_files(root: Path, report: Report):
                 r"run\s*:\s*['\"]([^'\"]*)['\"]", text)
             uses = re.findall(
                 r"uses\s*:\s*['\"]?([^,'\"}\]]+)", text)
-            if re.search(r"continue-on-error\s*:\s*true",
+            # The expression spelling is the same switch:
+            # "continue-on-error: ${{ true }}" (job, step
+            # and flow forms) counted as CI that can fail.
+            if re.search(r"continue-on-error\s*:\s*['\"]?(?:true|yes|on|\$\{\{\s*true\s*\}\})",
                          text):
                 return False
             return any(
@@ -3711,8 +3814,11 @@ def check_community_files(root: Path, report: Report):
                     r"(?:false|0|\$\{\{\s*(?:false|0)"
                     r"\s*\}\})", value):
                 step["off"] = True
-            elif key == "continue-on-error" and \
-                    value.lower() == "true":
+            elif key == "continue-on-error" and (
+                    value.lower() in ("true", "yes", "on")
+                    or re.fullmatch(
+                        r"\$\{\{\s*true\s*\}\}",
+                        value.lower())):
                 step["coe"] = True
 
         for line in rest.splitlines():
@@ -3914,7 +4020,7 @@ def check_community_files(root: Path, report: Report):
                         if "actions/checkout" not in use:
                             step["uses"] = use
                     if re.search(
-                            r"continue-on-error\s*:\s*true",
+                            r"continue-on-error\s*:\s*['\"]?(?:true|yes|on|\$\{\{\s*true\s*\}\})",
                             line):
                         step["coe"] = True
                     job["step_list"].append(step)
@@ -3925,8 +4031,8 @@ def check_community_files(root: Path, report: Report):
                 if re.match(r"\s*runs-on\s*:\s*\S", line):
                     job["runs_on"] = True
                 if re.match(
-                        r"\s*continue-on-error\s*:\s*true"
-                        r"\s*(?:#.*)?$", line):
+                        r"\s*continue-on-error\s*:\s*['\"]?(?:true|yes|on|\$\{\{\s*true\s*\}\})"
+                        r"['\"]?\s*(?:#.*)?$", line):
                     job["coe"] = True
                 uses = re.match(
                     r"\s*uses\s*:\s*(\S+)", line)

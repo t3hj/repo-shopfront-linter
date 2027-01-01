@@ -960,8 +960,25 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                 r"oauth[_-]?verifier|hmac|salt|appkey|"
                 r"consumerkey|dbpass|"
                 r"sharedaccesssignature|remember[_-]?me|"
-                r"sso|verifier)=",
+                r"sso|verifier|"
+                # App/deploy/licence/WireGuard keys, a PSK
+                # and a webhook parameter publish the same
+                # credential as ?api_key= did.
+                r"psk|wpa[_-]?psk|preshared[_-]?key|"
+                r"pre[_-]?shared[_-]?key|shared[_-]?key|"
+                r"client[_-]?key|app[_-]?key|"
+                r"application[_-]?key|licen[cs]e[_-]?key|"
+                r"activation[_-]?key|deploy[_-]?key|"
+                r"ssh[_-]?key|server[_-]?key|webhook|"
+                r"webhook[_-]?url|magic[_-]?link)=",
                 credential_text) or re.search(
+                # A webhook/magic/reset path segment is the
+                # credential with no ?name= at all:
+                # /webhook/<token> published in the sidebar.
+                r"(?i)/(?:webhooks?|hooks|magic|"
+                r"reset-password|password-reset)/"
+                r"[A-Za-z0-9._-]{12,}",
+                parts.path) or re.search(
                 r"[?&#;/][a-z][a-z0-9]*"
                 r"(?:Password|Secret|Token|Cookie|Pass|Key)=",
                 credential_text):

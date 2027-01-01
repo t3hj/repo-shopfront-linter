@@ -1178,6 +1178,28 @@ class TestOldLicenceAndPlaceholders(unittest.TestCase):
                     "readme.placeholder",
                     [f.check for f in report.findings], text)
 
+class TestHomepageKeyNamesAndPaths(unittest.TestCase):
+    def test_key_names_and_credential_paths_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            for homepage in (
+                    "https://widget.acme.dev/?psk=abc123secret",
+                    "https://widget.acme.dev/?client_key=abc123",
+                    "https://widget.acme.dev/?app_key=abc123",
+                    "https://widget.acme.dev/?license_key=abc123",
+                    "https://widget.acme.dev/?ssh_key=abc123",
+                    "https://widget.acme.dev/?deploy_key=abc123",
+                    "https://widget.acme.dev/?preshared_key=abc123",
+                    "https://widget.acme.dev/?webhook=abc123secret",
+                    "https://widget.acme.dev/webhook/abcDEF1234567890",
+                    "https://widget.acme.dev/reset-password/abcDEF123456",
+                    "https://widget.acme.dev/magic/abcDEF1234567890"):
+                meta = dict(GOOD_META, homepage=homepage)
+                report = lint(root, metadata=meta, today=TODAY)
+                self.assertIn(
+                    "metadata.homepage",
+                    [f.check for f in report.findings], homepage)
+
 
 if __name__ == "__main__":
     unittest.main()

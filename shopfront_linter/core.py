@@ -987,7 +987,18 @@ def _unsafe_link_reason(target: str):
                               ".tunnelmole.net", ".telebit.io",
                               ".portmap.io", ".tunnelto.dev",
                               ".cpolar.io", ".natapp.cc",
-                              ".instatunnel.my")):
+                              ".instatunnel.my",
+                              # Serveo's current domain, a
+                              # Tailscale Funnel, a Codespaces
+                              # or Gitpod preview and a Replit
+                              # dev address are the same
+                              # borrowed hostname pointing at
+                              # a laptop or a dying workspace.
+                              ".serveousercontent.com",
+                              ".ts.net", ".app.github.dev",
+                              ".githubpreview.dev",
+                              ".gitpod.io", ".replit.dev",
+                              ".repl.co")):
         # Teams and Telegram webhook/bot URLs are posting
         # credentials in path form, like Slack/Discord.
         return "embedded credentials"
@@ -1085,7 +1096,8 @@ def _unsafe_link_reason(target: str):
             r"\.kube/config|\.docker/config\.json|"
             r"wp-config\.php\.(?:bak|backup|old|save|swp|orig)|"
             r"(?:backup|dump|database|db)[^/]*"
-            r"\.(?:sql|sqlite3?|dump|bak|rdb|bson)(?:\.gz)?|"
+            r"\.(?:sql|sqlite3?|dump|bak|rdb|bson|zip|7z|"
+            r"tar(?:\.gz|\.bz2|\.xz)?)(?:\.gz)?|"
             # A .pgpass/.my.cnf, the gh CLI hosts file, a
             # Vault token file, a wallet/keychain/password
             # store and the cloud CLI credential files
@@ -1107,8 +1119,22 @@ def _unsafe_link_reason(target: str):
             r"\.gnupg/[^?#]+|\.azure/[^/]+\.json|"
             r"credentials\.db|"
             r"(?:ansible-vault|secrets?|vault)"
-            r"\.(?:yml|yaml|json))"
-            r"(?:$|[?#])", unquote(parts.path)):
+            r"\.(?:yml|yaml|json|toml)|"
+            # A Streamlit secrets.toml, a credentials
+            # file in YAML/TOML beside the JSON form, a
+            # Firebase admin key, a Talos/kubeconfig
+            # variant and the VCS internals publish the
+            # same way.
+            r"credentials\.(?:yml|yaml|toml)|"
+            r"firebase-adminsdk[^/]*\.json|"
+            r"\.talos/config|kubeconfig\.(?:yml|yaml)|"
+            r"\.git/index|\.svn/entries|\.hg/hgrc)"
+            # A trailing slash, a matrix parameter or a
+            # NUL suffix is the same file to the server
+            # that serves it: /.env/, /.env;.png and
+            # /.env%00.png published beside /.env. The
+            # .example template still stays clean.
+            r"(?:$|[?#;/\x00])", unquote(parts.path)):
         return "embedded credentials"
     # Wildcard-DNS loopback resolves to the reader's own
     # machine: the homepage check already refuses
@@ -1119,7 +1145,7 @@ def _unsafe_link_reason(target: str):
             or host.endswith((".localhost", ".local",
                               ".internal", ".test", ".invalid",
                               ".example", ".lan", ".corp",
-                              ".home", ".arpa")) \
+                              ".home", ".arpa", ".intranet")) \
             or _is_private_ip(host) \
             or host in ("lvh.me", "localtest.me", "vcap.me",
                         "localhost.direct", "backloop.dev") \
@@ -1637,7 +1663,21 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                      ".devtunnels.ms", ".zrok.io",
                      ".pinggy.link", ".bore.pub",
                      ".expose.sh", ".beeceptor.com",
-                     ".webhook.office.com")):
+                     ".webhook.office.com",
+                     # The README list already refused
+                     # these tunnels and dev previews; the
+                     # same address in the sidebar passed.
+                     ".ngrok.app", ".ngrok.dev",
+                     ".cfargotunnel.com", ".localhost.run",
+                     ".lhr.life", ".localxpose.io",
+                     ".loclx.io", ".tunnelmole.net",
+                     ".telebit.io", ".portmap.io",
+                     ".tunnelto.dev", ".cpolar.io",
+                     ".natapp.cc", ".instatunnel.my",
+                     ".serveousercontent.com", ".ts.net",
+                     ".app.github.dev", ".githubpreview.dev",
+                     ".gitpod.io", ".replit.dev",
+                     ".repl.co")):
             # A tunnel or webhook-catcher homepage is a
             # borrowed hostname pointing at a laptop; the
             # README check already refuses both.

@@ -1845,5 +1845,45 @@ class TestReadmeConnectionStrings(unittest.TestCase):
                     "docs/guide.md", "https://example.org/"):
             self.assertIsNone(_unsafe_link_reason(url), url)
 
+    def test_credential_suffix_tricks_and_dev_previews_flagged(self):
+        # A trailing slash, matrix parameter or NUL hid a
+        # credential file from the end-anchored check, and
+        # Serveo/Tailscale/Codespaces/Gitpod/Replit dev
+        # addresses published beside ngrok.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in ("https://example.org/.env/",
+                    "https://example.org/.env//",
+                    "https://example.org/.env/.",
+                    "https://example.org/.env;.png",
+                    "https://example.org/.env%00.png",
+                    "https://example.org/id_rsa/",
+                    "https://example.org/credentials.json/",
+                    ".env/", "./.env;.png",
+                    "https://example.org/secrets.toml",
+                    "https://example.org/.streamlit/secrets.toml",
+                    "https://example.org/credentials.yml",
+                    "https://example.org/credentials.toml",
+                    "https://example.org/firebase-adminsdk-abc.json",
+                    "https://example.org/.talos/config",
+                    "https://example.org/kubeconfig.yaml",
+                    "https://example.org/.git/index",
+                    "https://example.org/.svn/entries",
+                    "https://example.org/backup.tar.gz",
+                    "https://example.org/db_backup.zip",
+                    "https://abc.serveousercontent.com/",
+                    "https://abc.ts.net/",
+                    "https://abc.app.github.dev/",
+                    "https://abc.githubpreview.dev/",
+                    "https://abc.gitpod.io/",
+                    "https://abc.replit.dev/",
+                    "https://host.intranet/"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in ("https://example.org/.env.example",
+                    "https://example.org/secrets.toml.example",
+                    "https://example.org/release.zip",
+                    "https://abc.railway.app/",
+                    "https://abc.koyeb.app/"):
+            self.assertIsNone(_unsafe_link_reason(url), url)
+
 if __name__ == "__main__":
     unittest.main()

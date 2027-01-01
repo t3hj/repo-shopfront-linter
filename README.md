@@ -138,8 +138,9 @@ that do not fit, or to pin the metadata:
 }
 ```
 
-Disabled checks are named in every output format, so a score earned
-by switching checks off cannot pass as a clean one. Unknown check
+Disabled checks are named in every output format, and the score is
+capped at the share of evaluated checks that actually ran, so a
+score earned by switching checks off cannot pass as a clean one. Unknown check
 names, unknown config keys and wrongly typed metadata are errors,
 not silent no-ops. Output formats: `--format text` (default), `json`
 for tooling, and `markdown` for pull request comments.

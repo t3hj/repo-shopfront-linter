@@ -438,7 +438,18 @@ class Report:
             return 0
         penalty = len(self.errors) * 15 + len(self.warnings) * 5
         penalty += len([f for f in self.findings if f.severity == "info"])
-        return max(0, 100 - penalty)
+        score = max(0, 100 - penalty)
+        # Keeping one passing check and disabling the other
+        # 31 scored 100/100 and passed a --min-score 99 gate:
+        # the headline claimed the whole shopfront on the
+        # strength of one check. Cap the score at the share
+        # of evaluated checks that actually ran, so switching
+        # checks off cannot buy points. Disabling a check that
+        # never evaluated for this repo costs nothing.
+        if self.disabled and self.evaluated:
+            cap = 100 * self.checks_run // len(self.evaluated)
+            score = min(score, cap)
+        return score
 
     def to_dict(self):
         return {

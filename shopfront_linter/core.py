@@ -51,7 +51,53 @@ LICENCE_MARKERS = {
     "EUPL (license spelling)": "European Union Public License",
     "CDDL": "COMMON DEVELOPMENT AND DISTRIBUTION LICENSE",
     "Artistic": "The Artistic License",
+    # Zlib/WTFPL/CC-BY/GFDL/MS-PL/OFL/UPL and the
+    # source-available texts read as unrecognised beside
+    # MIT/Apache, so a correctly licensed repo was told
+    # to replace its licence. Recognised is not endorsed:
+    # SSPL/Elastic/BSL are named so the file is read as
+    # the licence it is.
+    "Zlib": "zlib license",
+    "WTFPL": "DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE",
+    "CC-BY": "Creative Commons Attribution",
+    "GFDL": "GNU Free Documentation License",
+    "MS-PL": "Microsoft Public License",
+    "OFL": "SIL OPEN FONT LICENSE",
+    "UPL": "Universal Permissive License",
+    "SSPL": "Server Side Public License",
+    "Elastic": "Elastic License",
+    "BSL": "Business Source License",
+    "MIT-0": "MIT No Attribution",
+    "Blue Oak": "Blue Oak Model License",
+    "PostgreSQL": "PostgreSQL License",
+    "PSF": "Python Software Foundation License",
+    "0BSD": "Permission to use, copy, modify, and/or "
+            "distribute this software for any purpose",
 }
+
+# A short LICENSE carrying only its SPDX identifier is a
+# recognised licence statement, not an unrecognised text.
+_SPDX_IDS = {
+    "mit", "mit-0", "apache-2.0", "gpl-2.0", "gpl-3.0",
+    "lgpl-2.1", "lgpl-3.0", "agpl-3.0", "bsd-2-clause",
+    "bsd-3-clause", "mpl-2.0", "isc", "unlicense", "cc0-1.0",
+    "epl-1.0", "epl-2.0", "eupl-1.2", "cddl-1.0",
+    "artistic-2.0", "zlib", "wtfpl", "0bsd", "bsl-1.0",
+    "ofl-1.1", "upl-1.0", "ms-pl", "postgresql",
+    "python-2.0", "cc-by-4.0", "cc-by-sa-4.0",
+}
+
+
+def _licence_recognised(text):
+    lowered = text.lower()
+    names = [name for name, marker in LICENCE_MARKERS.items()
+             if marker.lower() in lowered]
+    match = re.search(
+        r"spdx-license-identifier:\s*([A-Za-z0-9.+-]+)",
+        lowered)
+    if match and match.group(1) in _SPDX_IDS:
+        names.append("SPDX " + match.group(1))
+    return names
 
 PLACEHOLDER_PATTERNS = [
     (r"\bTODO\b", "TODO left in the README"),
@@ -833,15 +879,13 @@ def check_licence(root: Path, report: Report, today: date):
     text = _read(licence)
     for candidate in candidates:
         candidate_text = _read(candidate)
-        if any(marker.lower() in candidate_text.lower()
-               for marker in LICENCE_MARKERS.values()):
+        if _licence_recognised(candidate_text):
             licence, text = candidate, candidate_text
             break
         if candidate_text.strip() and not text.strip():
             licence, text = candidate, candidate_text
     report.ran("licence.recognised", "licence.year")
-    recognised = [name for name, marker in LICENCE_MARKERS.items()
-                  if marker.lower() in text.lower()]
+    recognised = _licence_recognised(text)
     if not recognised:
         report.add("licence.recognised", "warning",
                    "Licence file does not match a recognised licence text",

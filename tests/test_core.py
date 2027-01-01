@@ -1360,5 +1360,37 @@ class TestMorePlaceholders(unittest.TestCase):
                     [f.check for f in report.findings], text)
 
 
+class TestMoreLicences(unittest.TestCase):
+    def test_more_licence_texts_and_spdx_recognised(self):
+        for licence in (
+                "SPDX-License-Identifier: MIT\n",
+                "SPDX-License-Identifier: Apache-2.0\n",
+                "Zlib License\n\nThis software is provided "
+                "'as-is'.\n",
+                "DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE\n",
+                "Creative Commons Attribution 4.0 "
+                "International\n",
+                "GNU Free Documentation License\n",
+                "Microsoft Public License (Ms-PL)\n",
+                "SIL OPEN FONT LICENSE Version 1.1\n",
+                "Universal Permissive License (UPL), "
+                "Version 1.0\n",
+                "Server Side Public License\n",
+                "Elastic License 2.0\n",
+                "Business Source License 1.1\n",
+                "MIT No Attribution\n",
+                "Blue Oak Model License 1.0.0\n",
+                "PostgreSQL License\n",
+                "Python Software Foundation License "
+                "Version 2\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(tmp, licence=licence)
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertNotIn(
+                    "licence.recognised",
+                    [f.check for f in report.findings], licence)
+
+
 if __name__ == "__main__":
     unittest.main()

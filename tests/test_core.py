@@ -1509,7 +1509,14 @@ class TestMoreUnsafeReadmeLinks(unittest.TestCase):
                 "https://outlook.office.com/webhook/abc123secret",
                 "https://api.telegram.org/bot123456:ABCsecretvalue/x",
                 "ws://localhost:8080/socket",
-                "ftp://user:abc123secret@example.org/")))
+                "ftp://user:abc123secret@example.org/",
+                "https://example.org/?sid=abc123secret",
+                "https://example.org/?session_id=abc123secret",
+                "https://webhook.site/abc123secret",
+                "https://abc123.ngrok-free.app/hook",
+                "https://example.org/.env",
+                "https://example.org/.git/config",
+                "https://example.org/credentials.json")))
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp, readme=GOOD_README + "\n" + links)
             report = lint(root, metadata=GOOD_META, today=TODAY)
@@ -1520,7 +1527,8 @@ class TestMoreUnsafeReadmeLinks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(
                 tmp, readme=GOOD_README
-                + "\n[login](https://example.org/login)\n")
+                + "\n[login](https://example.org/login)\n"
+                + "[env](https://example.org/.env.example)\n")
             report = lint(root, metadata=GOOD_META, today=TODAY)
             self.assertNotIn(
                 "readme.unsafe-links",

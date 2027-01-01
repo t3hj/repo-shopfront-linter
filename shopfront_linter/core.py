@@ -827,7 +827,12 @@ def _unsafe_link_reason(target: str):
             or (host == "outlook.office.com"
                 and "/webhook/" in parts.path) \
             or re.search(r"/bot\d+:[A-Za-z0-9_-]{8,}",
-                         parts.path):
+                         parts.path) \
+            or host in ("webhook.site", "requestbin.com",
+                        "requestbin.net", "pipedream.net") \
+            or host.endswith((".pipedream.net", ".ngrok.io",
+                              ".ngrok-free.app",
+                              ".trycloudflare.com")):
         # Teams and Telegram webhook/bot URLs are posting
         # credentials in path form, like Slack/Discord.
         return "embedded credentials"
@@ -841,7 +846,8 @@ def _unsafe_link_reason(target: str):
             r"x-amz-signature|x-goog-signature|"
             r"x-amz-credential|x-goog-credential|"
             r"x-amz-security-token|"
-            r"key|session|sessionid|otp|credential|"
+            r"key|session|sessionid|session[_-]?id|sid|"
+            r"otp|credential|"
             r"private[_-]?key|auth[_-]?token|id[_-]?token|"
             r"product[_-]?key|access[_-]?code|invite[_-]?code|"
             # The homepage list already refused these
@@ -862,6 +868,18 @@ def _unsafe_link_reason(target: str):
                 r"invite|share|download|confirm|activate|"
                 r"login|auth|unsubscribe)/[A-Za-z0-9._-]{12,}",
                 parts.path):
+        return "embedded credentials"
+    # A link to a credential file publishes it: .env,
+    # .git/config, a private key or credentials.json
+    # linked from the README, while .env.example (the
+    # template) stays clean.
+    if re.search(
+            r"(?i)/(?:\.env(?:\.(?:local|production|prod|"
+            r"staging|development|dev|test))?|\.git/"
+            r"(?:config|credentials)|id_(?:rsa|dsa|ecdsa|"
+            r"ed25519)|[^/]+\.(?:pem|key|p12|pfx)|"
+            r"credentials\.json|service[-_]?account[^/]*"
+            r"\.json)(?:$|[?#])", parts.path):
         return "embedded credentials"
     if host in ("localhost", "localhost.localdomain") \
             or host.endswith((".localhost", ".local",
@@ -1259,7 +1277,7 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                 r"access[_-]?key|jwt|bearer|"
                 r"x-amz-signature|x-goog-signature|"
                 r"x-amz-credential|x-goog-credential|"
-                r"x-amz-security-token|session[_-]?id|"
+                r"x-amz-security-token|session[_-]?id|sid|"
                 r"account[_-]?key|"
                 # Short credential names and the OAuth
                 # callback spellings published exactly like

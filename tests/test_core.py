@@ -1108,6 +1108,35 @@ class TestMoreHomepageCredentialNames(unittest.TestCase):
                     "metadata.homepage",
                     [f.check for f in report.findings], key)
 
+class TestMoreEmbeddedLinksAndAlt(unittest.TestCase):
+    def test_object_area_cite_and_formaction_checked(self):
+        for link in ('<object data="docs/missing.html"></object>',
+                     '<area href="docs/missing.html">',
+                     '<blockquote cite="docs/missing.html">x'
+                     '</blockquote>',
+                     '<q cite="docs/missing.html">x</q>',
+                     '<button formaction="docs/missing.html">x'
+                     '</button>',
+                     '<input formaction="docs/missing.html">'):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + link + "\n")
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn(
+                    "readme.local-links",
+                    [f.check for f in report.findings], link)
+
+    def test_entity_only_alt_is_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(
+                tmp, readme=GOOD_README
+                + '\n<img alt="&nbsp;" src="docs/guide.md">\n')
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertIn(
+                "readme.image-alt",
+                [f.check for f in report.findings])
+
 
 if __name__ == "__main__":
     unittest.main()

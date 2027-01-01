@@ -580,7 +580,13 @@ def check_readme(root: Path, report: Report, today: date):
         html_alts.append(
             (match.group(1) or match.group(2)
              or match.group(3) or "") if match else "")
-    if any(not alt.strip() for alt in alts + html_alts):
+    # An entity-only alt ("&nbsp;") reads as nothing to a
+    # screen reader exactly like an empty one.
+    import html as _html
+
+    if any(not any(char.isalnum()
+                   for char in _visible(_html.unescape(alt)))
+           for alt in alts + html_alts):
         report.add("readme.image-alt", "info", "Image with empty alt text",
                    "Describe the image in the ![...] text.")
     _check_local_links(root, readme, prose, report)
@@ -651,16 +657,20 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     # image: a broken iframe/audio/form target passed.
     targets += re.findall(
         r"""<(?:a|img|iframe|embed|audio|video|source|track|"""
-        r"""input|form|link|script)\b[^>]*"""
-        r"""\b(?:href|src|poster|action)=["']([^"']+)["']""",
+        r"""input|form|link|script|object|area|blockquote|"""
+        r"""q|del|ins|button)\b[^>]*"""
+        r"""\b(?:href|src|poster|action|data|cite|"""
+        r"""formaction)=["']([^"']+)["']""",
         text, re.I)
     # An unquoted href/src, a srcset candidate and a video
     # poster load the same local file a quoted src does;
     # each broken one passed as no link at all.
     targets += re.findall(
         r"<(?:a|img|iframe|embed|audio|video|source|track|"
-        r"input|form|link|script)\b[^>]*"
-        r"\b(?:href|src|poster|action)=(?!['\"])([^\s>]+)",
+        r"input|form|link|script|object|area|blockquote|"
+        r"q|del|ins|button)\b[^>]*"
+        r"\b(?:href|src|poster|action|data|cite|"
+        r"formaction)=(?!['\"])([^\s>]+)",
         text, re.I)
     targets += re.findall(
         r"""<(?:img|source|video)\b[^>]*\bposter=["']([^"']+)["']""",

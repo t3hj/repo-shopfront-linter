@@ -46,6 +46,9 @@ PLACEHOLDER_PATTERNS = [
     (r"\bTODO\b", "TODO left in the README"),
     (r"\bFIXME\b", "FIXME left in the README"),
     (r"\bTBD\b", "TBD left in the README"),
+    (r"\bTBC\b", "TBC left in the README"),
+    (r"under construction", "'Under construction' claim"),
+    (r"\[insert[^\]]*\]", "Unfilled [insert ...] placeholder"),
     (r"lorem ipsum", "Lorem ipsum placeholder text"),
     (r"coming soon", "'Coming soon' claim — check it is still true"),
     (r"example\.com", "example.com placeholder link"),
@@ -790,7 +793,10 @@ def check_licence(root: Path, report: Report, today: date):
         # all, so a stale licence passed as current.
         if "copyright" in line.lower() or "©" in line \
                 or "(c)" in line.lower():
-            years.extend(int(y) for y in re.findall(r"\b(20\d{2})\b", line))
+            # A pre-2000 copyright is the stalest of all;
+            # a 20xx-only pattern read it as no year.
+            years.extend(int(y) for y in re.findall(
+                r"\b((?:19|20)\d{2})\b", line))
     if years and max(years) < today.year - 1:
         report.add("licence.year", "info",
                    f"Copyright year is {max(years)}; current year is {today.year}",

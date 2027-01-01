@@ -1156,6 +1156,28 @@ class TestIdnAndIpv6Homepages(unittest.TestCase):
                 "metadata.homepage",
                 [f.check for f in report.findings])
 
+class TestOldLicenceAndPlaceholders(unittest.TestCase):
+    def test_pre_2000_copyright_is_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(
+                tmp, licence="MIT License\n\n© 1999 Acme\n")
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertIn(
+                "licence.year",
+                [f.check for f in report.findings])
+
+    def test_tbc_and_insert_placeholders_flag(self):
+        for text in ("TBC", "Under construction",
+                     "[insert screenshot]"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + text + "\n")
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn(
+                    "readme.placeholder",
+                    [f.check for f in report.findings], text)
+
 
 if __name__ == "__main__":
     unittest.main()

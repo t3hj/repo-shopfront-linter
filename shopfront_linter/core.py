@@ -852,6 +852,19 @@ def _unsafe_link_reason(target: str):
     # "ftp://user:pass@host" published in silence.
     if not lowered.startswith(("http://", "https://", "ws://",
                                "wss://", "ftp://", "//")):
+        # A database or queue connection string pasted as a
+        # link publishes its password exactly like an https
+        # URL with user:pass@ did: postgres://, redis://,
+        # mongodb:// and friends passed in silence. A bare
+        # username is not flagged — ssh://git@github.com is
+        # an ordinary clone address.
+        if "://" in lowered:
+            try:
+                other = urlsplit(target)
+            except ValueError:
+                return None
+            if other.password:
+                return "embedded credentials"
         return None
     try:
         parts = urlsplit(target if not target.startswith("//")
@@ -1068,7 +1081,10 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
                 targets.append(url[0])
     # Bare URLs in prose publish exactly like linked ones.
     targets += re.findall(
-        r"(?:https?|wss?|ftp)://[^\s<>\"')]{1,2000}", text)
+        r"(?:https?|wss?|ftp|postgres(?:ql)?|mysql|mongodb"
+        r"(?:\+srv)?|redis|rediss|amqps?|mssql|sqlserver|"
+        r"ldaps?|smtps?|sftp|ssh)://[^\s<>\"')]{1,2000}",
+        text)
     unsafe = {}
     for target in set(targets):
         reason = _unsafe_link_reason(target)

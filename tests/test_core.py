@@ -1674,5 +1674,33 @@ class TestReadmeWildcardLoopback(unittest.TestCase):
             self.assertIsNone(_unsafe_link_reason(url), url)
 
 
+class TestReadmeConnectionStrings(unittest.TestCase):
+    def test_password_bearing_schemes_flagged(self):
+        # A database/queue connection string in the README
+        # publishes its password; only http/ws/ftp links
+        # were checked, so postgres://user:pass@host and a
+        # bare redis://:pass@host passed in silence.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in (
+                "postgres://user:abc123secret@db.example.org/app",
+                "redis://:abc123secret@127.0.0.1:6379/0",
+                "mongodb+srv://admin:abc123secret@cluster.example.org/db",
+                "amqp://guest:abc123secret@rabbit.example.org:5672"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in ("ssh://git@github.com/a/b.git",
+                    "postgres://postgres@localhost:5432/app",
+                    "redis://localhost:6379/0"):
+            self.assertIsNone(_unsafe_link_reason(url), url)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(
+                tmp, readme=GOOD_README
+                + "\nSet DATABASE_URL=postgres://user:abc123secret"
+                  "@db.example.org/app to run it.\n")
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            messages = [f.message for f in report.findings
+                        if f.check == "readme.unsafe-links"]
+            self.assertTrue(messages)
+            self.assertNotIn("abc123secret", " ".join(messages))
+
 if __name__ == "__main__":
     unittest.main()

@@ -3578,5 +3578,81 @@ class TestRound73GatingTriggers(unittest.TestCase):
                              self.checks(report), script)
 
 
+class TestRound74NegationFiltersAndSetupJobs(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def _lint(self, text=None, licence=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(
+                tmp, licence=MIT if licence is None else licence)
+            if text is not None:
+                (root / ".github/workflows/ci.yml").write_text(text)
+            return lint(root, metadata=GOOD_META, today=TODAY)
+
+    def test_negation_only_filters_are_not_ci(self):
+        # A filter with no surviving positive pattern
+        # never fires, however real the steps look.
+        job = ("jobs:\n  test:\n"
+               "    runs-on: ubuntu-latest\n"
+               "    steps:\n      - run: pytest\n")
+        for trigger in (
+                "on:\n  push:\n    branches: ['!main']\n",
+                "on:\n  push:\n    branches:\n"
+                "      - '!main'\n",
+                "on:\n  push:\n    paths: ['!docs/**']\n",
+                "on:\n  push:\n"
+                "    branches: ['main', '!main']\n",
+                "on: {push: {branches: ['!main']}}\n"):
+            report = self._lint("name: CI\n" + trigger + job)
+            self.assertIn("community.ci",
+                          self.checks(report), trigger)
+        for trigger in (
+                "on:\n  push:\n"
+                "    branches: ['*', '!main']\n",
+                "on:\n  push:\n"
+                "    paths: ['**', '!docs/**']\n",
+                "on:\n  push:\n    branches: ['!main']\n"
+                "  pull_request:\n"):
+            report = self._lint("name: CI\n" + trigger + job)
+            self.assertNotIn("community.ci",
+                             self.checks(report), trigger)
+
+    def test_setup_only_jobs_are_not_ci(self):
+        # Checkout plus a toolchain install, or a cache
+        # restore alone, tests nothing.
+        base = ("name: CI\non: [push]\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n%s")
+        for steps in (
+                "      - uses: actions/checkout@v4\n"
+                "      - uses: actions/setup-python@v5\n",
+                "      - uses: actions/cache@v4\n",
+                "      - uses: docker/setup-buildx-action@v3\n"):
+            report = self._lint(base % steps)
+            self.assertIn("community.ci",
+                          self.checks(report), steps)
+        report = self._lint(
+            base % ("      - uses: actions/setup-python@v5\n"
+                    "      - run: pytest\n"))
+        self.assertNotIn("community.ci", self.checks(report))
+
+    def test_licence_contradiction_list_and_grant_forms(self):
+        for licence in (
+                MIT + "\nAll rights reserved. No use, "
+                "copying or distribution is permitted "
+                "without written permission.\n",
+                "MIT License\n\nCopyright (c) 2026 Acme. "
+                "All rights reserved. This software is "
+                "proprietary; no licence is granted to "
+                "use, copy or distribute it.\n"):
+            report = self._lint(licence=licence)
+            self.assertIn("licence.mismatch",
+                          self.checks(report), licence)
+        report = self._lint(licence=MIT)
+        self.assertNotIn("licence.mismatch",
+                         self.checks(report))
+
+
 if __name__ == "__main__":
     unittest.main()

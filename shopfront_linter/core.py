@@ -114,8 +114,41 @@ def _licence_recognised(text):
     # as MIT and passed every licence check.
     text = _strip_html_comments(text)
     lowered = text.lower()
+    # A marker named only to deny it is not the licence:
+    # "This is NOT the MIT License. All rights reserved"
+    # and "Formerly released under the MIT License; now
+    # proprietary" both read as MIT and passed every
+    # licence check. A name counts only when at least one
+    # occurrence is not negated in its own sentence.
+    def _marker_counts(marker):
+        start = 0
+        while True:
+            index = lowered.find(marker, start)
+            if index == -1:
+                return False
+            # A comma ends the clause too: "Formerly MIT
+            # License, now Apache License" negates only
+            # the first name.
+            before = lowered[max(
+                lowered.rfind(mark, 0, index)
+                for mark in (".", ";", "\n", ",")) + 1:index]
+            after = lowered[index + len(marker):]
+            after = after[:min(
+                (after.find(mark) for mark in (".", ";", "\n")
+                 if after.find(mark) != -1),
+                default=len(after))]
+            if not re.search(
+                    r"\b(?:not|never|no longer|formerly|"
+                    r"previously|isn'?t|wasn'?t)\b[^.]{0,60}$",
+                    before) and not re.search(
+                    r"^\W{0,20}(?:no longer|does not apply|"
+                    r"has been (?:revoked|withdrawn|replaced)|"
+                    r"is (?:revoked|withdrawn))\b", after):
+                return True
+            start = index + len(marker)
+
     names = [name for name, marker in LICENCE_MARKERS.items()
-             if marker.lower() in lowered]
+             if _marker_counts(marker.lower())]
     # A parenthesised expression ("(MIT OR Apache-2.0)")
     # is the same identifier statement.
     match = re.search(

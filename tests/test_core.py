@@ -2273,5 +2273,66 @@ class TestOtherCiBadgesRound60(unittest.TestCase):
                       [f.check for f in report.findings])
 
 
+class TestOtherCiConfigsRound61(unittest.TestCase):
+    def test_other_ci_configs_and_single_issue_template_count(self):
+        # The badge check read other services as CI while
+        # the community check only knew GitHub Actions, and
+        # the single-file issue template GitHub offers was
+        # told it did not exist. Empty, comment-only and
+        # name-only configs still run nothing.
+        configs = {
+            ".gitlab-ci.yml": "test:\n  script: pytest\n",
+            "azure-pipelines.yml": "steps:\n- script: pytest\n",
+            ".circleci/config.yml":
+                "version: 2.1\njobs:\n  test:\n"
+                "    steps: [checkout]\n",
+            ".travis.yml": "language: python\nscript: pytest\n",
+            "appveyor.yml": "test_script:\n  - pytest\n",
+            "bitbucket-pipelines.yml":
+                "pipelines:\n  default:\n    - step:\n"
+                "        script: [pytest]\n",
+            "Jenkinsfile":
+                "pipeline { agent any; stages { "
+                "stage('test') { steps { sh 'pytest' } } } }\n",
+            ".buildkite/pipeline.yml":
+                "steps:\n  - command: pytest\n",
+            ".woodpecker.yml":
+                "steps:\n  test:\n    commands: [pytest]\n",
+            ".drone.yml":
+                "kind: pipeline\nsteps:\n- name: test\n"
+                "  commands: [pytest]\n",
+        }
+        for name, content in configs.items():
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+                report = lint(root)
+                self.assertNotIn(
+                    "community.ci",
+                    [f.check for f in report.findings], name)
+        for content in ("", "# just a comment\n", "name: CI\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / ".gitlab-ci.yml").write_text(content)
+                report = lint(root)
+                self.assertIn(
+                    "community.ci",
+                    [f.check for f in report.findings], content)
+        for name in ("ISSUE_TEMPLATE.md",
+                     ".github/ISSUE_TEMPLATE.md",
+                     "docs/ISSUE_TEMPLATE.md"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("## Bug\nWhat happened?\n")
+                report = lint(root)
+                self.assertNotIn(
+                    "community.issue-templates",
+                    [f.check for f in report.findings], name)
+
+
 if __name__ == "__main__":
     unittest.main()

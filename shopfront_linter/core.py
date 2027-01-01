@@ -2940,7 +2940,77 @@ def check_social_preview(root: Path, report: Report):
                "Confirm Settings > Social preview shows this image.")
 
 
-def _script_can_fail(script):
+def _indirect_noop(part, root, depth):
+    """Whether a make/npm step only runs a no-op target.
+
+    "make test" over a Makefile whose test recipe is
+    "echo ok", and "npm test" over a package.json whose
+    test script is "echo ok", counted as CI: the step
+    cannot fail however broken the code is. A missing
+    target/script fails the step, so it still counts;
+    a recipe line make is told to ignore ("-pytest")
+    cannot fail either."""
+    if root is None or depth > 3:
+        return False
+    part = part.strip()
+    make = re.fullmatch(
+        r"(?:make|gmake)(?:\s+-\w+)*\s+([\w.-]+)", part)
+    if make:
+        for name in ("Makefile", "makefile", "GNUmakefile"):
+            path = Path(root) / name
+            if not path.is_file() or not _inside(
+                    Path(root), path):
+                continue
+            lines = _read(path).splitlines()
+            for index, line in enumerate(lines):
+                target = re.match(
+                    r"^([\w. -]+?)\s*:(?!=)(.*)$", line)
+                if not target or make.group(1) not in \
+                        target.group(1).split():
+                    continue
+                if target.group(2).strip():
+                    # Prerequisites do the work, or not;
+                    # not read here, so keep the benefit.
+                    return False
+                recipe = []
+                for follow in lines[index + 1:]:
+                    if follow.startswith("\t"):
+                        recipe.append(follow.strip())
+                    elif follow.strip():
+                        break
+                if not recipe:
+                    return True
+                return not _script_can_fail(
+                    "\n".join(
+                        line.lstrip("@")
+                        if not line.lstrip("@").startswith("-")
+                        else "true"
+                        for line in recipe),
+                    root, depth + 1)
+            return False
+        return False
+    npm = re.fullmatch(
+        r"(?:npm|yarn|pnpm|bun)(\s+run)?\s+([\w:-]+)"
+        r"(?:\s+--\s+.*)?", part)
+    if npm and (npm.group(1) or npm.group(2) not in (
+            "install", "ci", "exec", "dlx", "create")):
+        path = Path(root) / "package.json"
+        if not path.is_file() or not _inside(
+                Path(root), path):
+            return False
+        try:
+            scripts = json.loads(_read(path)).get(
+                "scripts") or {}
+        except (ValueError, AttributeError):
+            return False
+        script = scripts.get(npm.group(2))
+        if not isinstance(script, str):
+            return False
+        return not _script_can_fail(script, root, depth + 1)
+    return False
+
+
+def _script_can_fail(script, root=None, _depth=0):
     """Whether a run script holds a command whose failure
     can fail the step. GitHub runs bash -e, so a plain
     command (even followed by "; exit 0") can fail; a
@@ -2976,7 +3046,8 @@ def _script_can_fail(script):
         for part in re.split(r";", line):
             part = part.strip()
             if not part or re.fullmatch(noop, part) \
-                    or re.fullmatch(collect_only, part):
+                    or re.fullmatch(collect_only, part) \
+                    or _indirect_noop(part, root, _depth):
                 continue
             if part.startswith("!"):
                 continue
@@ -2990,7 +3061,9 @@ def _script_can_fail(script):
                 continue
             if re.fullmatch(noop, guarded[0].strip()) \
                     or re.fullmatch(
-                        collect_only, guarded[0].strip()):
+                        collect_only, guarded[0].strip()) \
+                    or _indirect_noop(
+                        guarded[0], root, _depth):
                 continue
             counts = True
         if counts and not set_plus_e:
@@ -3071,8 +3144,12 @@ def check_community_files(root: Path, report: Report):
         # gates a change: "on: workflow_dispatch" and
         # "on: schedule" counted as CI present beside a
         # badge that only moves when somebody remembers
-        # to run it. Push/pull_request beside them is CI.
-        manual = {"workflow_dispatch", "schedule"}
+        # to run it. A reusable workflow ("workflow_call")
+        # is the same: it runs only when another workflow
+        # calls it, and that caller is the CI. Push or
+        # pull_request beside them is CI.
+        manual = {"workflow_dispatch", "schedule",
+                  "workflow_call"}
         if value:
             inline = {
                 token.strip(" \t[]{}\"'").split(":")[0]
@@ -3167,7 +3244,7 @@ def check_community_files(root: Path, report: Report):
                          text):
                 return False
             return any(
-                _script_can_fail(run)
+                _script_can_fail(run, root)
                 for run in runs) or any(
                     "actions/checkout" not in use
                     for use in uses)
@@ -3330,7 +3407,7 @@ def check_community_files(root: Path, report: Report):
             # theatre with a real command in them: the
             # step goes green exactly when tests fail.
             return _script_can_fail(
-                "\n".join(step["run"]))
+                "\n".join(step["run"]), root)
 
         def _runnable(job):
             if job["off"] or job["coe"]:

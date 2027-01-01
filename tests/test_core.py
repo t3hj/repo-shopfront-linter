@@ -1955,5 +1955,47 @@ class TestReadmeConnectionStrings(unittest.TestCase):
                     "https://abc.koyeb.app/"):
             self.assertIsNone(_unsafe_link_reason(url), url)
 
+class TestLocalAppSchemesAndSamlLinks(unittest.TestCase):
+    def test_local_app_and_handler_schemes_flagged(self):
+        # Windows handler schemes and editor schemes
+        # pointing at a local path published beside file:;
+        # an editor extension link stays clean.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in ("ms-msdt:/id PCWDiagnostic",
+                    "search-ms:query=foo",
+                    "shell:AppsFolder",
+                    "mhtml:https://example.org/x",
+                    "jar:https://example.org/x.jar!/",
+                    "vscode://file/etc/passwd",
+                    "cursor://file/etc/passwd",
+                    "idea://open?file=/etc/passwd",
+                    "phpstorm://open?file=/etc/passwd"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        self.assertIsNone(
+            _unsafe_link_reason("vscode:extension/publisher.name"))
+
+    def test_saml_credentials_and_account_files_flagged(self):
+        # ?credentials=, a SAMLResponse callback, Rails
+        # encrypted credentials, the Unix account files
+        # and internal service hosts published beside
+        # their covered twins.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in (
+                "https://example.org/?credentials=abc123secret",
+                "https://example.org/?SAMLResponse=PHNhbWxwPg==",
+                "https://example.org/?SAMLart=abc123secret",
+                "config/credentials.yml.enc",
+                "shadow",
+                "passwd.bak",
+                "https://instance-data/latest/meta-data/",
+                "https://kubernetes.default.svc/"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in ("docs/passwd-guide.md",
+                    "https://example.org/shadow-dom",
+                    "https://example.org/.env.example",
+                    "id_rsa.pub"):
+            self.assertIsNone(_unsafe_link_reason(url), url)
+
+
 if __name__ == "__main__":
     unittest.main()

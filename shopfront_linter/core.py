@@ -2702,18 +2702,56 @@ def check_community_files(root: Path, report: Report):
     # it passed as CI present. A workflow needs jobs.
     workflow_dir = root / ".github" / "workflows"
     def _has_jobs(path):
+        text = _read(path)
+        # A workflow with jobs but no trigger never runs:
+        # GitHub rejects a file with no "on:", and "on: []"
+        # is the same empty promise. It passed as CI
+        # present beside a badge showing no status.
+        trigger = re.search(
+            r"""(?m)^["']?on["']?\s*:\s*(.*)$""", text)
+        if not trigger:
+            return False
+        value = trigger.group(1).strip()
+        if value in ("[]", "{}", "null", "~"):
+            return False
+        if not value:
+            rest = text[trigger.end():]
+            if not re.search(r"(?m)^[ \t]+\S", rest):
+                return False
         # "jobs: {}" runs nothing, and a bare "jobs:" with no
         # job under it is the same empty promise. A flow
         # mapping with a job in it runs that job.
         if re.search(r"(?m)^jobs\s*:\s*\{\s*[^}\s]",
-                     _read(path)):
+                     text):
             return True
         match = re.search(r"(?m)^jobs\s*:\s*(\{\})?\s*(?:#.*)?$",
-                          _read(path))
+                          text)
         if not match or match.group(1):
             return False
-        rest = _read(path)[match.end():]
-        return bool(re.search(r"(?m)^[ \t]+\S", rest))
+        rest = text[match.end():]
+        if not re.search(r"(?m)^[ \t]+\S", rest):
+            return False
+        # Every job switched off with "if: false" runs
+        # nothing, however real the steps under it look.
+        jobs = []
+        job_indent = None
+        for line in rest.splitlines():
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            indent = len(line) - len(line.lstrip())
+            if indent == 0:
+                break
+            if job_indent is None:
+                job_indent = indent
+            if indent == job_indent and re.match(
+                    r"\s*[\w-]+\s*:", line):
+                jobs.append(False)
+            elif jobs and indent > job_indent and re.match(
+                    r"\s*if\s*:\s*(?:false|"
+                    r"\$\{\{\s*false\s*\}\})\s*(?:#.*)?$",
+                    line):
+                jobs[-1] = True
+        return bool(jobs) and not all(jobs)
 
     workflows = [path for path in workflow_dir.glob("*")
                  if path.is_file() and _inside(root, path)
@@ -2779,10 +2817,48 @@ def check_community_files(root: Path, report: Report):
             ".semaphore/semaphore.yaml",
             "bitrise.yml", "bitrise.yaml",
             ".teamcity/settings.kts")
+        # A config holding only stages/trigger/version
+        # lines runs nothing: a GitLab file with stages
+        # and no job, an Azure file with a trigger and no
+        # steps and a Jenkinsfile with no pipeline all
+        # passed as CI present. Each service's own job
+        # shape is the gate where it has one.
+        ci_shapes = {
+            ".gitlab-ci.yml": r"(?m)^\s*(?:script|include|"
+                              r"trigger)\s*:",
+            ".gitlab-ci.yaml": r"(?m)^\s*(?:script|include|"
+                               r"trigger)\s*:",
+            "azure-pipelines.yml":
+                r"(?m)^\s*(?:steps|jobs|stages)\s*:",
+            "azure-pipelines.yaml":
+                r"(?m)^\s*(?:steps|jobs|stages)\s*:",
+            ".azure-pipelines.yml":
+                r"(?m)^\s*(?:steps|jobs|stages)\s*:",
+            ".azure-pipelines.yaml":
+                r"(?m)^\s*(?:steps|jobs|stages)\s*:",
+            ".circleci/config.yml":
+                r"(?m)^\s*(?:jobs|workflows)\s*:",
+            ".circleci/config.yaml":
+                r"(?m)^\s*(?:jobs|workflows)\s*:",
+            "bitbucket-pipelines.yml":
+                r"(?m)^\s*pipelines\s*:",
+            "bitbucket-pipelines.yaml":
+                r"(?m)^\s*pipelines\s*:",
+            "Jenkinsfile": r"\b(?:pipeline|node)\s*\{",
+            ".buildkite/pipeline.yml": r"(?m)^\s*steps\s*:",
+            ".buildkite/pipeline.yaml": r"(?m)^\s*steps\s*:",
+            ".woodpecker.yml": r"(?m)^\s*steps\s*:",
+            ".woodpecker.yaml": r"(?m)^\s*steps\s*:",
+            ".drone.yml": r"(?m)^\s*steps\s*:",
+            ".drone.yaml": r"(?m)^\s*steps\s*:",
+        }
         workflows = [
             candidate for name in ci_configs
             if (candidate := _first(root, [name])) is not None
-            and _runs_something(candidate)]
+            and _runs_something(candidate)
+            and (name not in ci_shapes
+                 or re.search(ci_shapes[name],
+                              _read(candidate)))]
         if not workflows:
             woodpecker_dir = root / ".woodpecker"
             workflows = [

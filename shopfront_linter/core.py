@@ -1006,11 +1006,31 @@ def check_readme(root: Path, report: Report, today: date):
         r"|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"
         r"|\bAIza[A-Za-z0-9_\-]{20,}\b"
         r"|\bsk-(?:proj-|ant-)?[A-Za-z0-9_\-]{20,}\b"
-        r"|\bnpm_[A-Za-z0-9]{20,}\b")
+        r"|\bnpm_[A-Za-z0-9]{20,}\b"
+        # A Stripe secret/restricted key and a webhook
+        # signing secret are the same pasted credential
+        # as the shapes above (the publishable pk_ form
+        # is not a secret and stays clean), and a Slack
+        # or Discord webhook URL pasted as plain text —
+        # not as a link the unsafe-link check reads —
+        # is a posting credential in the README.
+        r"|\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b"
+        r"|\bwhsec_[A-Za-z0-9]{16,}\b"
+        r"|hooks\.slack(?:-gov)?\.com/services/"
+        r"[A-Za-z0-9/_\-]{16,}"
+        r"|discord(?:app)?\.com/api/(?:v\d+/)?webhooks/"
+        r"[A-Za-z0-9/_\-]{16,}")
     secrets_found = len([
         match for match in re.findall(secret_shapes, text)
         if not any(word in match.lower() for word in (
-            "example", "your", "placeholder"))])
+            "example", "your", "placeholder"))
+        # The documented webhook example (T00000000/
+        # B00000000/XXXX...) is a placeholder, not a
+        # posting credential; a real key shape that
+        # happens to contain XXXX still counts.
+        and not (".com/" in match and any(
+            word in match.lower()
+            for word in ("xxxx", "00000000")))])
     for value in re.findall(
             r"(?i)\b(?:api[_-]?key|client[_-]?secret|"
             r"access[_-]?token|auth[_-]?token|password|"

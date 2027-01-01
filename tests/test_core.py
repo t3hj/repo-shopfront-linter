@@ -2490,6 +2490,140 @@ class TestVpnVaultTunnelAndIpv6Links(unittest.TestCase):
                     "metadata.homepage",
                     {f.check for f in report.findings}, homepage)
 
+    def test_self_hosted_and_other_ci_badges_and_configs(self):
+        from shopfront_linter.core import Report, check_badges
+        # AppVeyor's opaque-id badge, Codefresh/Buddy/
+        # Bitrise/Semaphore badges and self-hosted Drone/
+        # Woodpecker, Gitea/Forgejo, Jenkins and TeamCity
+        # badges read as no build status; a
+        # wrong-repository Drone/forge/Codefresh/Buddy
+        # badge passed in silence.
+        for url in (
+                "https://ci.appveyor.com/api/projects/status/"
+                "abc123?svg=true",
+                "https://g.codefresh.io/api/badges/pipeline/"
+                "me/proj?type=cf-1",
+                "https://app.buddy.works/me/proj/pipelines/"
+                "pipeline/123/badge.svg",
+                "https://app.bitrise.io/app/abc123/status.svg",
+                "https://me.semaphoreci.com/badges/proj.svg",
+                "https://drone.me.dev/api/badges/me/proj/"
+                "status.svg",
+                "https://codeberg.org/me/proj/actions/"
+                "workflows/ci.yml/badge.svg",
+                "https://jenkins.me.dev/buildStatus/icon"
+                "?job=proj",
+                "https://teamcity.me.dev/app/rest/builds/"
+                "buildType:id:Proj/statusIcon"):
+            report = Report("x")
+            check_badges(f"![CI]({url})", report,
+                         {"repo": "me/proj"})
+            self.assertEqual(report.findings, [], url)
+        for url in (
+                "https://g.codefresh.io/api/badges/pipeline/"
+                "other/proj?type=cf-1",
+                "https://app.buddy.works/other/proj/pipelines/"
+                "pipeline/123/badge.svg",
+                "https://drone.me.dev/api/badges/other/proj/"
+                "status.svg",
+                "https://codeberg.org/other/proj/actions/"
+                "workflows/ci.yml/badge.svg"):
+            report = Report("x")
+            check_badges(f"![CI]({url})", report,
+                         {"repo": "me/proj"})
+            self.assertIn("badges.repo",
+                          [f.check for f in report.findings], url)
+        # Gitea/Forgejo workflow dirs and SourceHut/
+        # Cirrus/Codemagic/Semaphore/Bitrise/TeamCity
+        # configs are CI beside the GitLab/Azure forms.
+        import shutil
+        for name, content in (
+                (".gitea/workflows/ci.yml",
+                 "name: CI\non: [push]\njobs:\n  test:\n"
+                 "    runs-on: ubuntu-latest\n"),
+                (".forgejo/workflows/ci.yaml",
+                 "name: CI\non: [push]\njobs:\n  test:\n"
+                 "    runs-on: ubuntu-latest\n"),
+                (".build.yml",
+                 "image: alpine/edge\ntasks:\n"
+                 "  - test: pytest\n"),
+                (".cirrus.yml", "test_task:\n  script: pytest\n"),
+                ("codemagic.yaml",
+                 "workflows:\n  test:\n    scripts: [pytest]\n"),
+                (".semaphore/semaphore.yml",
+                 "version: v1.0\nblocks:\n  - name: test\n"),
+                ("bitrise.yml",
+                 "format_version: '11'\nworkflows:\n"
+                 "  primary:\n    steps: []\n"),
+                (".teamcity/settings.kts",
+                 "project { buildType { } }\n")):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(tmp)
+                shutil.rmtree(root / ".github" / "workflows")
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertNotIn(
+                    "community.ci",
+                    {f.check for f in report.findings}, name)
+
+    def test_tunnel_catcher_and_credential_file_links(self):
+        from shopfront_linter.core import _unsafe_link_reason
+        # Inlets/Expose/Pinggy/CodeSandbox tunnels, Mocky/
+        # ptsv2/webhook-test catchers and the next
+        # credential-file names published in silence, as
+        # did a credential file in the sidebar homepage.
+        for url in (
+                "https://x.inlets.dev/",
+                "https://x.sharedwithexpose.com/",
+                "https://x.free.pinggy.net/",
+                "https://x.csb.app/",
+                "https://run.mocky.io/v3/abc",
+                "https://ptsv2.com/t/abc/post",
+                "https://webhook-test.com/abc",
+                "https://cdn.me.dev/prod.env",
+                "https://cdn.me.dev/client_secret.json",
+                "https://cdn.me.dev/mnemonic.txt",
+                "https://cdn.me.dev/passwords.csv",
+                "https://cdn.me.dev/lastpass.csv",
+                "https://cdn.me.dev/cookies.json",
+                "https://cdn.me.dev/session.json",
+                "https://cdn.me.dev/prod.tfstate",
+                "https://cdn.me.dev/secrets.tfvars",
+                "https://cdn.me.dev/age-keys.txt",
+                "https://cdn.me.dev/ssh_host_rsa_key",
+                "https://cdn.me.dev/wireguard.conf",
+                "https://cdn.me.dev/prod.sql",
+                "https://cdn.me.dev/appendonly.aof",
+                "https://cdn.me.dev/site-backup.zip",
+                "https://cdn.me.dev/appsettings.Production.json",
+                "https://cdn.me.dev/database.yml",
+                "https://cdn.me.dev/github_token.txt",
+                "https://cdn.me.dev/.secrets"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in (
+                "https://cdn.me.dev/.env.example",
+                "https://cdn.me.dev/schema.sql",
+                "https://cdn.me.dev/seed.sql",
+                "https://cdn.me.dev/chinook.db",
+                "https://x.vercel.app/",
+                "https://x.stackblitz.io/"):
+            self.assertIsNone(_unsafe_link_reason(url), url)
+        for homepage in ("https://x.inlets.dev/",
+                         "https://run.mocky.io/v3/abc",
+                         "https://me.dev/.env",
+                         "https://me.dev/credentials.json"):
+            with tempfile.TemporaryDirectory() as tmp:
+                report = lint(
+                    make_repo(tmp),
+                    metadata=dict(GOOD_META, homepage=homepage),
+                    today=TODAY)
+                self.assertIn(
+                    "metadata.homepage",
+                    {f.check for f in report.findings}, homepage)
+
 
 if __name__ == "__main__":
     unittest.main()

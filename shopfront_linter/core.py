@@ -3330,6 +3330,18 @@ def _script_can_fail(script, root=None, _depth=0,
         r"(?:true|echo|:|cat)\b(?:\s[^&|;]*)?"
         r"|(?:npx\s+)?jest\b(?:\s+[^&|;]*)?"
         r"\s--showConfig(?:\s[^&|;]*)?"
+        # A selector that matches nothing runs zero
+        # tests and exits green: jest/vitest name
+        # pattern "^$", and pytest -k "not test"
+        # (every test item carries "test" in its
+        # nodeid) counted beside --collect-only.
+        r"|(?:npx\s+)?(?:jest|vitest)\b(?:\s+[^&|;]*)?"
+        r"\s(?:--testNamePattern|-t)[= ]"
+        r"(?:'\^\$'|\"\^\$\"|\^\$)(?:\s[^&|;]*)?"
+        r"|(?:python3?(?:\.\d+)?\s+-m\s+)?pytest\b"
+        r"(?:\s+[^&|;]*)?\s-k\s*"
+        r"(?:'not\s+test'|\"not\s+test\")"
+        r"(?:\s[^&|;]*)?"
         r"|(?:python3?(?:\.\d+)?\s+-m\s+)?pytest\s+"
         r"(?:--version|--help|-h)"
         r"|(?:node|npm|yarn|pnpm|bun|deno|ruby|go|java|"
@@ -3659,6 +3671,21 @@ def _if_never(value):
     match = re.fullmatch(r"\$\{\{(.*)\}\}", text, re.S)
     if match:
         text = match.group(1).strip()
+    # A status function combined with a constant is
+    # the same switch: "always() && false" and
+    # "failure() || false" counted as CI beside the
+    # bare failure() form. Where the step stands,
+    # always()/success() hold and failure()/
+    # cancelled() do not, so fold them and re-read.
+    folded = re.sub(
+        r"\b(?:always|success)\s*\(\s*\)", "true",
+        text.lower())
+    folded = re.sub(
+        r"\b(?:failure|cancelled)\s*\(\s*\)", "false",
+        folded)
+    if folded != text.lower() and \
+            _const_expr(folded) is False:
+        return True
     return bool(re.fullmatch(
         r"(?:failure|cancelled)\s*\(\s*\)"
         r"|!\s*success\s*\(\s*\)"
@@ -3730,12 +3757,41 @@ def check_community_files(root: Path, report: Report):
         # job- or step-level env turns "run: pytest" into
         # a collection with no tests run; no env block
         # was read at all, so each level counted as CI.
-        workflow_env_collect = bool(re.search(
-            r"(?m)^env\s*:\s*(?:#.*)?$"
-            r"(?:\n[ \t]+[^\n]*)*?"
-            r"\n[ \t]+PYTEST_ADDOPTS\s*:\s*[^\n]*"
-            r"(?:--collect-only|--co|--setup-plan)",
-            text))
+        # The flow spelling ("env: {PYTEST_ADDOPTS:
+        # '--collect-only'}") counted at every level
+        # beside the block form, and a step/job override
+        # back to a real run was ignored: any level
+        # saying collect-only neutered the step even
+        # when a nearer level replaced the value. Each
+        # level is tri-state (unset / collect / set to
+        # something else) and the nearest set level wins,
+        # as GitHub env precedence does.
+        def _addopts_collect(value):
+            return bool(re.search(
+                r"--collect-only|--co\b|--setup-plan",
+                value or ""))
+
+        workflow_env_collect = None
+        env_match = re.search(
+            r"(?m)^env\s*:\s*(.*)$", text)
+        if env_match:
+            flow = env_match.group(1).strip()
+            candidates = [flow] if flow else []
+            if not flow:
+                for env_line in text[env_match.end():] \
+                        .splitlines():
+                    if env_line.strip() and \
+                            not env_line[0].isspace():
+                        break
+                    candidates.append(env_line)
+            for candidate in candidates:
+                addopts = re.search(
+                    r"PYTEST_ADDOPTS\s*:\s*([^,}\n]*)",
+                    candidate)
+                if addopts:
+                    workflow_env_collect = \
+                        _addopts_collect(addopts.group(1))
+                    break
         workflow_shell = None
         defaults_match = re.search(
             r"(?m)^defaults\s*:\s*(?:#.*)?$", text)
@@ -4195,7 +4251,13 @@ def check_community_files(root: Path, report: Report):
             if not pair:
                 return
             key, value = pair.group(1), pair.group(2)
-            value = value.strip("\"'")
+            # Only a paired quote is YAML quoting:
+            # stripping every trailing quote unbalanced
+            # "run: pytest -k 'not test'" into a script
+            # no selector pattern could read.
+            if len(value) >= 2 and value[0] == value[-1] \
+                    and value[0] in "\"'":
+                value = value[1:-1]
             if key == "run":
                 if value in ("|", ">", "|-", ">-", "|+",
                              ">+"):
@@ -4229,7 +4291,7 @@ def check_community_files(root: Path, report: Report):
                              "defaults": False,
                              "runs_on_block": False,
                              "coe": False, "step_list": [],
-                             "env_collect": False,
+                             "env_collect": None,
                              "matrix_empty": False,
                              "strategy_indent": None,
                              "matrix_indent": None,
@@ -4386,14 +4448,21 @@ def check_community_files(root: Path, report: Report):
                                         flow.group(1)
                                         .split(",")
                                         if item.strip()]
-            if re.match(
-                    r"\s*PYTEST_ADDOPTS\s*:\s*.*"
-                    r"(?:--collect-only|--co|--setup-plan)",
-                    line):
+            addopts_line = re.search(
+                r"(?:^|\{)\s*PYTEST_ADDOPTS\s*:\s*"
+                r"([^,}\n]*)", line)
+            if addopts_line and (
+                    "env" in line.split(
+                        "PYTEST_ADDOPTS")[0]
+                    or re.match(
+                        r"\s*PYTEST_ADDOPTS\s*:", line)):
+                collect = _addopts_collect(
+                    addopts_line.group(1))
                 if in_steps and job["step_list"]:
-                    job["step_list"][-1]["env_collect"] = True
+                    job["step_list"][-1]["env_collect"] = \
+                        collect
                 elif not in_steps:
-                    job["env_collect"] = True
+                    job["env_collect"] = collect
             if indent == key_indent:
                 in_steps = False
                 job["defaults"] = bool(re.match(
@@ -4418,7 +4487,7 @@ def check_community_files(root: Path, report: Report):
                     step = {"off": False, "coe": False,
                             "uses": None, "run": [],
                             "shell": None,
-                            "env_collect": False}
+                            "env_collect": None}
                     for run in re.findall(
                             r"run\s*:\s*['\"]([^'\"]*)"
                             r"['\"]", line):
@@ -4504,7 +4573,7 @@ def check_community_files(root: Path, report: Report):
                     step = {"off": False, "coe": False,
                             "uses": None, "run": [],
                             "shell": None,
-                            "env_collect": False}
+                            "env_collect": None}
                     job["step_list"].append(step)
                     _step_key(step, item.group(1))
                     if step.pop("run_block", False):
@@ -4561,9 +4630,12 @@ def check_community_files(root: Path, report: Report):
             if not runs:
                 return False
             script = "\n".join(step["run"])
-            if workflow_env_collect or job.get(
-                    "env_collect") or step.get(
-                    "env_collect"):
+            env_collect = step.get("env_collect")
+            if env_collect is None:
+                env_collect = job.get("env_collect")
+            if env_collect is None:
+                env_collect = workflow_env_collect
+            if env_collect:
                 script = re.sub(
                     r"\bpytest\b", "pytest --collect-only",
                     script)

@@ -76,6 +76,13 @@ LICENCE_MARKERS = {
     "PSF": "Python Software Foundation License",
     "0BSD": "Permission to use, copy, modify, and/or "
             "distribute this software for any purpose",
+    # Short titles beside the full texts: a LICENSE
+    # carrying only "BSD 3-Clause License", "The
+    # Unlicense" or "WTFPL" read as unrecognised.
+    "BSD": "BSD 3-Clause License",
+    "BSD (2-clause title)": "BSD 2-Clause License",
+    "Unlicense": "The Unlicense",
+    "WTFPL": "WTFPL",
 }
 
 # A short LICENSE carrying only its SPDX identifier is a
@@ -98,8 +105,13 @@ def _licence_recognised(text):
     match = re.search(
         r"spdx-license-identifier:\s*([A-Za-z0-9.+-]+)",
         lowered)
-    if match and match.group(1) in _SPDX_IDS:
-        names.append("SPDX " + match.group(1))
+    if match:
+        # GPL-3.0-only / LGPL-3.0-or-later are the current
+        # SPDX spellings; the bare ids alone read as
+        # unrecognised.
+        spdx = re.sub(r"-(?:only|or-later)$", "", match.group(1))
+        if spdx in _SPDX_IDS:
+            names.append("SPDX " + spdx)
     return names
 
 PLACEHOLDER_PATTERNS = [
@@ -1013,7 +1025,9 @@ def check_licence(root: Path, report: Report, today: date):
     # file (pyproject says Apache-2.0, the file is MIT)
     # leaves reusers guessing which terms apply.
     declared = _project_metadata(root).get("licence", "")
-    declared_id = declared.strip().lower()
+    declared_id = re.sub(
+        r"-(?:only|or-later)$", "",
+        declared.strip().lower())
     if declared_id in _SPDX_IDS and recognised:
         families = {
             "MIT": {"mit", "mit-0"},

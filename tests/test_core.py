@@ -1520,5 +1520,23 @@ class TestMoreUnsafeReadmeLinks(unittest.TestCase):
                 [f.check for f in report.findings])
 
 
+class TestSpdxSuffixLicences(unittest.TestCase):
+    def test_only_and_or_later_and_short_titles_recognised(self):
+        for licence in (
+                "SPDX-License-Identifier: GPL-3.0-only\n",
+                "SPDX-License-Identifier: LGPL-3.0-or-later\n",
+                "SPDX-License-Identifier: AGPL-3.0-only\n",
+                "BSD 3-Clause License\n",
+                "The Unlicense\n",
+                "WTFPL\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(tmp, licence=licence)
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertNotIn(
+                    "licence.recognised",
+                    [f.check for f in report.findings], licence)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2996,5 +2996,29 @@ class TestLicenceSpoofs(unittest.TestCase):
                 "NonCommercial 4.0\nFor non-commercial "
                 "use only.\n"))
 
+
+class TestPlaceholderDescription(unittest.TestCase):
+    def test_placeholder_description_flags(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            for description in (
+                    "TODO add description later please",
+                    "Lorem ipsum dolor sit amet text",
+                    "Coming soon, a tool for tables"):
+                report = lint(
+                    root,
+                    metadata=dict(GOOD_META,
+                                  description=description),
+                    today=TODAY)
+                self.assertIn(
+                    "metadata.description",
+                    {f.check for f in report.findings},
+                    description)
+            report = lint(root, metadata=GOOD_META,
+                          today=TODAY)
+            self.assertNotIn(
+                "metadata.description",
+                {f.check for f in report.findings})
+
 if __name__ == "__main__":
     unittest.main()

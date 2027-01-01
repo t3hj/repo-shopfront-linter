@@ -1942,6 +1942,15 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
         report.add("metadata.description", "warning",
                    "No repository description supplied or found in project files",
                    "Set the GitHub description: one line, what it does, for whom.")
+    elif any(re.search(pattern, description, re.I)
+             for pattern, _ in PLACEHOLDER_PATTERNS):
+        # "TODO add description later please" is long
+        # enough and described nothing; the placeholder
+        # patterns only read the README.
+        report.add("metadata.description", "warning",
+                   "Description is a placeholder",
+                   "Set the GitHub description: one line, "
+                   "what it does, for whom.")
     elif len(description) < 20:
         report.add("metadata.description", "warning",
                    f"Description is very short ({len(description)} characters)",

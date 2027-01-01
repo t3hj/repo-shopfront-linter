@@ -852,6 +852,10 @@ def _unsafe_link_reason(target: str):
     # extra slashes after the scheme collapse the same way.
     target = _html_unescape(target)
     stripped = target.strip()
+    # A UNC path is a local-network file share, not a web
+    # link: \\server\share published beside file://.
+    if re.match(r"^\\\\[^\\/\s]+[\\/]", stripped):
+        return "a script or local-file scheme"
     if re.match(r"(?i)(?:https?|wss?|ftp):", stripped) \
             or re.match(r"^[\\/]{2}", stripped):
         target = stripped.replace("\\", "/")
@@ -879,16 +883,35 @@ def _unsafe_link_reason(target: str):
                            # exactly like file: does; none is
                            # a legitimate README link.
                            "ms-msdt:", "search-ms:", "shell:",
-                           "mhtml:", "jar:", "res:")):
+                           "mhtml:", "jar:", "res:",
+                           # The Office handler schemes open a
+                           # remote document in a desktop app
+                           # (ms-word:ofe|u|https://...), and
+                           # filesystem:/intent:/android-app:
+                           # reach local files and installed
+                           # apps like file: does.
+                           "ms-word:", "ms-excel:",
+                           "ms-powerpoint:", "ms-visio:",
+                           "ms-access:", "ms-project:",
+                           "ms-publisher:", "ms-infopath:",
+                           "filesystem:", "intent:",
+                           "android-app:")):
         return "a script or local-file scheme"
     # An editor scheme pointing at a local path opens
     # the reader's filesystem (vscode://file/etc/passwd,
     # idea://open?file=...); an extension/marketplace
     # link on the same scheme stays clean.
+    # Sublime/TextMate/Atom/Zed/JetBrains spell the same
+    # local-file open differently (subl://open?url=file:,
+    # atom://core/open/file?filename=, jetbrains://...
+    # ?path=) and published beside vscode://file/.
     if re.match(r"(?:vscode(?:-insiders)?|cursor|idea|"
                 r"phpstorm|webstorm|pycharm|goland|rider|"
-                r"clion|datagrip|rubymine|android-studio):"
-                r"//(?:file/|open\?file=)", lowered):
+                r"clion|datagrip|rubymine|android-studio|"
+                r"subl|atom|txmt|zed|jetbrains):"
+                r"//(?:file/|open\?file=|open\?url=file:|"
+                r"core/open/file\?filename=|"
+                r"[^?\s]*\?[^ \s]*\bpath=/)", lowered):
         return "a script or local-file scheme"
     # A ws/wss/ftp URL carries the same credentials and
     # localhost as https: "ws://localhost:8080" and
@@ -1202,7 +1225,11 @@ def _unsafe_link_reason(target: str):
     # lvh.me/localtest.me/vcap.me and the embedded-IP
     # nip.io/sslip.io/traefik.me forms, but the same URL
     # pasted into the README published in silence.
-    if host in ("localhost", "localhost.localdomain",
+    # A single-label host (https://intranet/, //wiki/)
+    # resolves on the reader's own network, like the
+    # .internal/.lan suffixes below.
+    if "." not in host \
+            or host in ("localhost", "localhost.localdomain",
                 # The cloud metadata aliases and a
                 # Kubernetes service name resolve inside
                 # the reader's own network, like .internal.

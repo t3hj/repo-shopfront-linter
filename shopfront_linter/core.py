@@ -1046,7 +1046,8 @@ def check_licence(root: Path, report: Report, today: date):
         for name in recognised:
             if name.startswith("SPDX "):
                 known.add(name[5:])
-            known.update(families.get(name, set()))
+            known.update(families.get(
+                name.split(" (")[0], set()))
         if known and declared_id not in known:
             report.add(
                 "licence.mismatch", "warning",

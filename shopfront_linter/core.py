@@ -2872,6 +2872,51 @@ def check_social_preview(root: Path, report: Report):
                "Confirm Settings > Social preview shows this image.")
 
 
+def _script_can_fail(script):
+    """Whether a run script holds a command whose failure
+    can fail the step. GitHub runs bash -e, so a plain
+    command (even followed by "; exit 0") can fail; a
+    command guarded by "|| true" / "|| echo ..." / "|| :"
+    cannot, an inverted "! pytest" passes exactly when
+    the tests fail, and after "set +e" only the last
+    command's status is the step's."""
+    noop = r"(?:echo\b.*|printf\b.*|true|:|exit\s+0|pwd)"
+    lines = [line.strip() for line in str(script).splitlines()
+             if line.strip()
+             and not line.strip().startswith("#")]
+    set_plus_e = False
+    last_counts = False
+    for line in lines:
+        if re.fullmatch(r"set\s+\+e(?:\s.*)?", line):
+            set_plus_e = True
+            continue
+        if re.fullmatch(r"set\s+-[a-z]*e[a-z]*(?:\s.*)?", line):
+            set_plus_e = False
+            continue
+        counts = False
+        for part in re.split(r";", line):
+            part = part.strip()
+            if not part or re.fullmatch(noop, part):
+                continue
+            if part.startswith("!"):
+                continue
+            guarded = re.split(r"\|\|", part)
+            if len(guarded) > 1 and all(
+                    re.fullmatch(noop, rhs.strip())
+                    or not rhs.strip()
+                    for rhs in guarded[1:]):
+                # Every failure path lands on a no-op:
+                # the command cannot fail the step.
+                continue
+            if re.fullmatch(noop, guarded[0].strip()):
+                continue
+            counts = True
+        if counts and not set_plus_e:
+            return True
+        last_counts = counts
+    return last_counts if set_plus_e else False
+
+
 def check_community_files(root: Path, report: Report):
     report.ran("community.contributing",
                "community.issue-templates", "community.ci")
@@ -3018,9 +3063,7 @@ def check_community_files(root: Path, report: Report):
                          text):
                 return False
             return any(
-                not re.fullmatch(
-                    r"\s*(?:echo\b.*|printf\b.*|true|:|"
-                    r"exit\s+0)\s*", run)
+                _script_can_fail(run)
                 for run in runs) or any(
                     "actions/checkout" not in use
                     for use in uses)
@@ -3179,15 +3222,11 @@ def check_community_files(root: Path, report: Report):
             if step["uses"] and \
                     "actions/checkout" not in step["uses"]:
                 return True
-            for script in step["run"]:
-                for part in re.split(
-                        r"&&|\|\||;|\n", script):
-                    part = part.strip()
-                    if part and not re.fullmatch(
-                            r"(?:echo\b.*|printf\b.*|true"
-                            r"|:|exit\s+0|pwd)", part):
-                        return True
-            return False
+            # "pytest || true" and "! pytest" are CI
+            # theatre with a real command in them: the
+            # step goes green exactly when tests fail.
+            return _script_can_fail(
+                "\n".join(step["run"]))
 
         def _runnable(job):
             if job["off"] or job["coe"]:

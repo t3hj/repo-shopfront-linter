@@ -2165,6 +2165,22 @@ class TestOfficeEditorAndIntranetLinks(unittest.TestCase):
             self.assertIn("nothing was verified",
                           format_text(report))
 
+    def test_one_kept_check_cannot_score_a_hundred(self):
+        # Keeping only readme.title and disabling the rest
+        # scored 100/100 on one check and passed a
+        # --min-score 99 gate. The score is capped at the
+        # share of evaluated checks that ran.
+        from shopfront_linter.core import KNOWN_CHECKS
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text("# Thing\n")
+            report = lint(
+                root, today=TODAY,
+                disabled=[c for c in KNOWN_CHECKS
+                          if c != "readme.title"])
+            self.assertEqual(report.checks_run, 1)
+            self.assertLess(report.score, 10)
+
     def test_default_config_not_a_file_is_an_error(self):
         # A .shopfront.json that is a directory or a broken
         # symlink was silently ignored: the run reported

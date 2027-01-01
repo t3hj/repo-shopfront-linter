@@ -4164,5 +4164,32 @@ class TestFlowJobsAndLoopBodies(unittest.TestCase):
                 base % "while true; do pytest; break; done")))
 
 
+    def test_flow_trigger_filters_never_fire(self):
+        job = ("jobs:\n  test:\n"
+               "    runs-on: ubuntu-latest\n"
+               "    steps:\n      - run: pytest\n")
+        for trigger in (
+                "on: {push: {branches-ignore: ['**']}}\n",
+                "on: {push: {paths-ignore: ['**']}}\n",
+                "on: {push: {branches: []}}\n",
+                "on: {push: {branches-ignore: ['**']}, "
+                "pull_request: {types: [closed]}}\n",
+                "on: {\n  workflow_dispatch: {}\n}\n"):
+            self.assertIn(
+                "community.ci",
+                self.checks(self._lint(trigger + job)),
+                trigger)
+        for trigger in (
+                "on: {push: {branches-ignore: [main]}}\n",
+                "on: {push: {branches: [main], "
+                "tags-ignore: ['**']}}\n",
+                "on: {push: {branches-ignore: ['**']}, "
+                "pull_request: {types: [opened]}}\n",
+                "on: {\n  push: {branches: [main]}\n}\n"):
+            self.assertNotIn(
+                "community.ci",
+                self.checks(self._lint(trigger + job)),
+                trigger)
+
 if __name__ == "__main__":
     unittest.main()

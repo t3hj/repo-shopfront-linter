@@ -637,7 +637,11 @@ def _png_size(path: Path):
     numbers at the dimension offsets read as a 1280x640 preview
     that no browser would render."""
     try:
-        head = path.read_bytes()[:33]
+        # The header only: read_bytes() held a huge preview
+        # whole in memory to look at its first 33 bytes,
+        # beside the bounded JPEG/GIF reads.
+        with path.open("rb") as handle:
+            head = handle.read(33)
     except OSError:
         return None
     if len(head) < 33 or head[:8] != b"\x89PNG\r\n\x1a\n":

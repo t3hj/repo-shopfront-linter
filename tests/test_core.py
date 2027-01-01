@@ -1821,5 +1821,29 @@ class TestReadmeConnectionStrings(unittest.TestCase):
                     "https://example.org/.aws/config"):
             self.assertIsNone(_unsafe_link_reason(url), url)
 
+    def test_entity_backslash_and_encoded_host_links_flagged(self):
+        # An HTML entity, a backslash or a percent-encoded
+        # host hid a script scheme or loopback from the
+        # plain-spelling check; the browser decodes all
+        # three before following the link.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in ("&#106;avascript:alert(1)",
+                    "&#x6a;avascript:alert(1)",
+                    "javascript&colon;alert(1)",
+                    "https&colon;//localhost/admin",
+                    "https://example.com&#47;.env",
+                    r"https:\\localhost:8080/admin",
+                    r"\\localhost:8080/admin",
+                    r"https:/\localhost/admin",
+                    "https:///localhost/admin",
+                    "///127.0.0.1/admin",
+                    "https://local%68ost/admin",
+                    "https://%6cocalhost/admin",
+                    "https://127%2e0%2e0%2e1/admin"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in ("https://example.org/docs?a=1&amp;b=2",
+                    "docs/guide.md", "https://example.org/"):
+            self.assertIsNone(_unsafe_link_reason(url), url)
+
 if __name__ == "__main__":
     unittest.main()

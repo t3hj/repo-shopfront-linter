@@ -7,6 +7,7 @@ for the source image in the repo and say so plainly.
 """
 from __future__ import annotations
 
+from html import unescape as _html_unescape
 import ipaddress
 import json
 import re
@@ -842,6 +843,21 @@ def _unsafe_link_reason(target: str):
     README published in silence, as did javascript:/file:
     links. The target is never quoted back: it may carry
     the credential being flagged."""
+    # An HTML entity is decoded before the browser reads
+    # the link: href="&#106;avascript:..." and
+    # https&colon;//localhost ran beside their plain
+    # spellings. A backslash is a slash to a browser for
+    # the special schemes: https:\\localhost and
+    # \\localhost reached loopback beside https://, and
+    # extra slashes after the scheme collapse the same way.
+    target = _html_unescape(target)
+    stripped = target.strip()
+    if re.match(r"(?i)(?:https?|wss?|ftp):", stripped) \
+            or re.match(r"^[\\/]{2}", stripped):
+        target = stripped.replace("\\", "/")
+        target = re.sub(r"(?i)^((?:https?|wss?|ftp):)/{3,}",
+                        r"\1//", target)
+        target = re.sub(r"^/{3,}", "//", target)
     # Browsers strip tabs/newlines anywhere in a URL and
     # leading control characters before reading the
     # scheme: "java\tscript:" and a control-prefixed
@@ -904,7 +920,10 @@ def _unsafe_link_reason(target: str):
     try:
         parts = urlsplit(target if not target.startswith("//")
                          else "https:" + target)
-        host = (parts.hostname or "").lower().rstrip(".")
+        # A percent-encoded host is decoded by the browser:
+        # local%68ost and 127%2e0%2e0%2e1 reached loopback
+        # beside their plain spellings.
+        host = unquote(parts.hostname or "").lower().rstrip(".")
     except ValueError:
         return None
     # An invalid port or a space in the host is a link no

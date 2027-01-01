@@ -2161,6 +2161,23 @@ class TestOfficeEditorAndIntranetLinks(unittest.TestCase):
             self.assertIn("nothing was verified",
                           format_text(report))
 
+    def test_default_config_not_a_file_is_an_error(self):
+        # A .shopfront.json that is a directory or a broken
+        # symlink was silently ignored: the run reported
+        # checks the config was meant to disable.
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text("# X\n")
+            (root / ".shopfront.json").mkdir()
+            self.assertEqual(main([str(root)]), 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text("# X\n")
+            os.symlink(root / "missing.json",
+                       root / ".shopfront.json")
+            self.assertEqual(main([str(root)]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

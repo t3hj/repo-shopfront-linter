@@ -452,7 +452,7 @@ def _png_size(path: Path):
     try:
         file_size = path.stat().st_size
         offset = 8
-        seen_idat = False
+        idat = bytearray()
         with path.open("rb") as handle:
             while offset + 8 <= file_size:
                 handle.seek(offset)
@@ -467,9 +467,44 @@ def _png_size(path: Path):
                     # An empty IDAT is no image data: IHDR,
                     # a zero-length IDAT and IEND read as a
                     # perfect preview and render as nothing.
-                    seen_idat = True
+                    # Garbage IDAT bytes, a bad IDAT CRC and
+                    # a valid zlib stream for a 1x1 image
+                    # under a 1280x640 IHDR read the same
+                    # way: the header was trusted and the
+                    # image data never read.
+                    if len(idat) + length > 16 * 1024 * 1024:
+                        return None
+                    handle.seek(offset + 8)
+                    data = handle.read(length)
+                    crc = handle.read(4)
+                    if len(data) != length or len(crc) != 4 \
+                            or zlib.crc32(kind + data) \
+                            & 0xFFFFFFFF != struct.unpack(
+                                ">I", crc)[0]:
+                        return None
+                    idat += data
                 elif kind == b"IEND":
-                    return (width, height) if seen_idat else None
+                    if not idat:
+                        return None
+                    channels = {0: 1, 2: 3, 3: 1, 4: 2,
+                                6: 4}[colour]
+                    row = (width * channels * bit_depth
+                           + 7) // 8
+                    expected = height * (1 + row)
+                    cap = min(expected + 1, 64 * 1024 * 1024)
+                    try:
+                        stream = zlib.decompressobj()
+                        out = stream.decompress(
+                            bytes(idat), cap)
+                    except zlib.error:
+                        return None
+                    if not interlace and expected <= cap:
+                        if len(out) != expected \
+                                or not stream.eof:
+                            return None
+                    elif not out:
+                        return None
+                    return (width, height)
                 offset += 12 + length
     except OSError:
         return None
@@ -505,7 +540,32 @@ def _jpeg_size(path: Path):
                 return None
             size = (width, height)
         elif marker == 0xDA:  # start of scan: actual image data
-            return size
+            # A start-of-frame plus a scan header and an
+            # immediate end-of-image marker read as a
+            # perfect preview with no image in it. The
+            # entropy-coded data must exist and the scan
+            # must terminate at EOI (FF00 is a stuffed FF,
+            # FFD0-D7 are restart markers).
+            if size is None:
+                return None
+            scan = data[i + 2 + length:]
+            pos = 0
+            while pos + 1 < len(scan):
+                if scan[pos] != 0xFF:
+                    pos += 1
+                    continue
+                following = scan[pos + 1]
+                if following == 0x00 or \
+                        0xD0 <= following <= 0xD7:
+                    pos += 2
+                    continue
+                if following == 0xD9:
+                    return size if pos > 0 else None
+                if following == 0xFF:
+                    pos += 1
+                    continue
+                return None
+            return None
         elif marker == 0xD9:  # end of image before any scan
             return None
         i += 2 + length
@@ -537,7 +597,31 @@ def _gif_size(path: Path):
     while offset < len(data):
         marker = data[offset]
         if marker == 0x2C:  # image descriptor
-            return (width, height)
+            # A descriptor and a trailer with no image
+            # data read as a perfect preview. The LZW
+            # minimum code size and at least one data
+            # sub-block must follow the descriptor.
+            if offset + 10 > len(data):
+                return None
+            packed = data[offset + 9]
+            pos = offset + 10
+            if packed & 0x80:
+                pos += 3 * (2 ** ((packed & 0x07) + 1))
+            if pos >= len(data) or not 2 <= data[pos] <= 8:
+                return None
+            pos += 1
+            seen_data = False
+            while pos < len(data):
+                block = data[pos]
+                pos += 1
+                if block == 0:
+                    return (width, height) if seen_data \
+                        else None
+                if pos + block > len(data):
+                    return None
+                seen_data = True
+                pos += block
+            return None
         if marker == 0x3B:  # trailer before any image
             return None
         if marker != 0x21:  # not an extension either
@@ -3023,7 +3107,18 @@ def _cell(text: str) -> str:
     flat = _plain(text).replace("`", "'")
     for char in "\\|[]":
         flat = flat.replace(char, "\\" + char)
-    return flat.replace("<", "&lt;").replace(">", "&gt;")
+    flat = flat.replace("<", "&lt;").replace(">", "&gt;")
+    # A bare URL, www. host or email in a finding (the
+    # homepage being flagged, quoted back) autolinked in
+    # the step summary: the reviewer could click the
+    # very address the finding warns about. The escaped
+    # punctuation renders as itself and breaks the
+    # autolink parse.
+    flat = flat.replace("://", ":\\//")
+    flat = re.sub(r"(?<![\w.])www\.", r"www\\.", flat)
+    flat = re.sub(r"([\w.+-])@([\w-]+\.)", r"\1\\@\2",
+                  flat)
+    return flat
 
 
 def format_markdown(report: Report) -> str:

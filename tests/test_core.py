@@ -2228,5 +2228,50 @@ class TestOfficeEditorAndIntranetLinks(unittest.TestCase):
                      today=TODAY)
 
 
+class TestOtherCiBadgesRound60(unittest.TestCase):
+    def test_other_ci_services_count_and_name_their_repo(self):
+        # GitLab/Azure/AppVeyor/Buildkite/Woodpecker badges
+        # read as no build status, wrong-repository ones
+        # included.
+        from shopfront_linter.core import Report, check_badges
+        for badge in (
+                "![p](https://gitlab.com/me/proj/badges/main/"
+                "pipeline.svg)",
+                "![b](https://dev.azure.com/me/proj/_apis/"
+                "build/status/proj?branchName=main)",
+                "![b](https://ci.appveyor.com/api/projects/"
+                "status/github/me/proj?svg=true)",
+                "![b](https://badge.buildkite.com/abc123.svg)",
+                "![p](https://img.shields.io/gitlab/"
+                "pipeline-status/me/proj)",
+                "![p](https://img.shields.io/appveyor/ci/"
+                "me/proj)",
+                "![p](https://ci.codeberg.org/api/badges/"
+                "me/proj/status.svg)"):
+            report = Report("x")
+            check_badges(badge, report, {"repo": "me/proj"})
+            self.assertEqual(report.findings, [], badge)
+        for badge in (
+                "![p](https://gitlab.com/other/proj/badges/"
+                "main/pipeline.svg)",
+                "![p](https://gitlab.com/me/sub/proj/badges/"
+                "main/pipeline.svg)",
+                "![b](https://ci.appveyor.com/api/projects/"
+                "status/github/other/proj?svg=true)",
+                "![p](https://img.shields.io/gitlab/"
+                "pipeline-status/other/proj)"):
+            report = Report("x")
+            check_badges(badge, report, {"repo": "me/proj"})
+            self.assertIn("badges.repo",
+                          [f.check for f in report.findings], badge)
+        # An incomplete shape is still a spoof.
+        report = Report("x")
+        check_badges(
+            "![p](https://gitlab.com/me/proj/badges/main/"
+            "logo.svg)", report, {"repo": "me/proj"})
+        self.assertIn("badges.ci",
+                      [f.check for f in report.findings])
+
+
 if __name__ == "__main__":
     unittest.main()

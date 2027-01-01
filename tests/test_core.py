@@ -1502,7 +1502,14 @@ class TestMoreUnsafeReadmeLinks(unittest.TestCase):
                 "blob:https://example.org/1234",
                 "view-source:https://example.org",
                 "https://example.lan/admin",
-                "https://example.org:99999/")))
+                "https://example.org:99999/",
+                "https://example.org/?csrf=abc123secret",
+                "https://example.org/?jwt=abc123secret",
+                "https://example.org/magic-link/abc123secretvalue",
+                "https://outlook.office.com/webhook/abc123secret",
+                "https://api.telegram.org/bot123456:ABCsecretvalue/x",
+                "ws://localhost:8080/socket",
+                "ftp://user:abc123secret@example.org/")))
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp, readme=GOOD_README + "\n" + links)
             report = lint(root, metadata=GOOD_META, today=TODAY)

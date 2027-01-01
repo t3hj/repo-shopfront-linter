@@ -785,7 +785,11 @@ def _unsafe_link_reason(target: str):
                            "data:text/html", "blob:", "about:",
                            "chrome:", "view-source:")):
         return "a script or local-file scheme"
-    if not lowered.startswith(("http://", "https://", "//")):
+    # A ws/wss/ftp URL carries the same credentials and
+    # localhost as https: "ws://localhost:8080" and
+    # "ftp://user:pass@host" published in silence.
+    if not lowered.startswith(("http://", "https://", "ws://",
+                               "wss://", "ftp://", "//")):
         return None
     try:
         parts = urlsplit(target if not target.startswith("//")
@@ -810,7 +814,14 @@ def _unsafe_link_reason(target: str):
             or host.endswith(".make.com") \
             or (host in ("discord.com", "discordapp.com")
                 and "/api/webhooks/" in parts.path) \
-            or host == "hooks.zapier.com":
+            or host == "hooks.zapier.com" \
+            or host.endswith(".webhook.office.com") \
+            or (host == "outlook.office.com"
+                and "/webhook/" in parts.path) \
+            or re.search(r"/bot\d+:[A-Za-z0-9_-]{8,}",
+                         parts.path):
+        # Teams and Telegram webhook/bot URLs are posting
+        # credentials in path form, like Slack/Discord.
         return "embedded credentials"
     credential_text = unquote(
         "?" + parts.query + "#" + parts.fragment
@@ -825,10 +836,21 @@ def _unsafe_link_reason(target: str):
             r"key|session|sessionid|otp|credential|"
             r"private[_-]?key|auth[_-]?token|id[_-]?token|"
             r"product[_-]?key|access[_-]?code|invite[_-]?code|"
-            r"seed[_-]?phrase|mnemonic)=", credential_text) \
+            # The homepage list already refused these
+            # names; the same URL in the README published:
+            # ?csrf=, ?bearer=, ?jwt=, ?webhook=, ?pin=,
+            # ?passcode=, ?cookie=, ?totp= and friends.
+            r"seed[_-]?phrase|mnemonic|csrf|xsrf|bearer|jwt|"
+            r"webhook(?:[_-]?url)?|pin|cvv2?|cvc|passcode|"
+            r"pass|refresh|assertion|verification[_-]?code|"
+            r"security[_-]?code|auth[_-]?code|totp|"
+            r"passphrase|cookie|authorization|mfa|sso|psk|"
+            r"magic[_-]?link)=", credential_text) \
             or re.search(
-                r"(?i)/(?:webhooks?|hooks|magic|reset-password|"
-                r"password-reset|reset|verify|verify-email|"
+                r"(?i)/(?:webhooks?|hooks|magic|magic[-_]?link|"
+                r"reset-password|password-reset|reset|verify|"
+                r"verify-email|email-verify|confirm-email|"
+                r"activate-account|signin|sign-in|sso|oauth|"
                 r"invite|share|download|confirm|activate|"
                 r"login|auth|unsubscribe)/[A-Za-z0-9._-]{12,}",
                 parts.path):
@@ -892,7 +914,8 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
             if url and not url[0].startswith("data:"):
                 targets.append(url[0])
     # Bare URLs in prose publish exactly like linked ones.
-    targets += re.findall(r"https?://[^\s<>\"')]+", text)
+    targets += re.findall(
+        r"(?:https?|wss?|ftp)://[^\s<>\"')]+", text)
     unsafe = {}
     for target in set(targets):
         reason = _unsafe_link_reason(target)
@@ -1290,8 +1313,10 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                 # A webhook/magic/reset path segment is the
                 # credential with no ?name= at all:
                 # /webhook/<token> published in the sidebar.
-                r"(?i)/(?:webhooks?|hooks|magic|"
+                r"(?i)/(?:webhooks?|hooks|magic|magic[-_]?link|"
                 r"reset-password|password-reset|reset|verify|"
+                r"verify-email|email-verify|confirm-email|"
+                r"activate-account|signin|sign-in|sso|oauth|"
                 r"invite|share|download|confirm|activate|"
                 r"login|auth|unsubscribe)/"
                 r"[A-Za-z0-9._-]{12,}",

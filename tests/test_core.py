@@ -2435,5 +2435,61 @@ class TestCirrusSourcehutAndOtherHostBadges(unittest.TestCase):
                       [f.check for f in report.findings])
 
 
+class TestVpnVaultTunnelAndIpv6Links(unittest.TestCase):
+    def test_credential_files_tunnels_and_public_ipv6(self):
+        from shopfront_linter.core import _unsafe_link_reason
+        # An OpenVPN profile, a password-manager export, a
+        # browser login store, a production database, a
+        # keytab/provisioning profile and the pinggy.io /
+        # ngrok-free.dev / expose.dev / github.dev tunnels
+        # published in silence; a public IPv6 literal read
+        # as a single-label intranet host.
+        for url in (
+                "https://example.com/app.ovpn",
+                "https://example.com/production.sqlite3",
+                "https://example.com/app.db",
+                "https://example.com/users.db",
+                "https://example.com/bitwarden_export.json",
+                "https://example.com/export.1pux",
+                "https://example.com/logins.json",
+                "https://example.com/key4.db",
+                "https://example.com/.ssh/config",
+                "https://example.com/cookies.sqlite",
+                "https://example.com/Login%20Data",
+                "https://example.com/backup.keytab",
+                "https://example.com/profile.mobileprovision",
+                "https://sub.a.pinggy.io/",
+                "https://x.ngrok-free.dev/",
+                "https://x.expose.dev/",
+                "https://x.github.dev/",
+                "https://example.localdomain/",
+                "https://[::1]/admin",
+                "https://intranet/"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in (
+                "https://[2606:4700:4700::1111]/",
+                "https://[2001:4860:4860::8888]/dns",
+                "https://example.com/schema.sql",
+                "https://example.com/chinook.db",
+                "https://example.com/sample.sqlite",
+                "https://example.com/id_rsa.pub",
+                "https://x.vercel.app/",
+                "https://github.com/me/proj"):
+            self.assertIsNone(_unsafe_link_reason(url), url)
+        # The same tunnels in the sidebar homepage.
+        for homepage in ("https://x.pinggy.io/",
+                         "https://x.ngrok-free.dev/",
+                         "https://x.expose.dev/",
+                         "https://x.github.dev/"):
+            with tempfile.TemporaryDirectory() as tmp:
+                report = lint(
+                    make_repo(tmp),
+                    metadata=dict(GOOD_META, homepage=homepage),
+                    today=TODAY)
+                self.assertIn(
+                    "metadata.homepage",
+                    {f.check for f in report.findings}, homepage)
+
+
 if __name__ == "__main__":
     unittest.main()

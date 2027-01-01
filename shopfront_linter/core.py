@@ -128,6 +128,39 @@ LICENCE_MARKERS = {
     "PSF (python)": "Python License",
     "LGPL (no gnu)": "Lesser General Public License",
     "AGPL (no gnu)": "Affero General Public License",
+    # Short titles of licences whose full texts or ids
+    # were already read, and the source-available
+    # titles beside SSPL/Elastic/BSL: a LICENSE
+    # carrying only "Hippocratic License", "Open
+    # Database License", "Zope Public License",
+    # "Functional Source License" or "CC0 1.0" read
+    # as unrecognised. "FreeBSD License" needs its
+    # own marker: the BSD marker inside it sits in a
+    # longer word and no longer counts.
+    "Hippocratic": "Hippocratic License",
+    "ODbL": "Open Database License",
+    "ZPL": "Zope Public License",
+    "APSL": "Apple Public Source License",
+    "LPPL": "LaTeX Project Public License",
+    "CAL": "Cryptographic Autonomy License",
+    "FSL": "Functional Source License",
+    "RSAL": "Redis Source Available License",
+    "PolyForm": "PolyForm Noncommercial License",
+    "PolyForm (small business)":
+        "PolyForm Small Business License",
+    "Sustainable Use": "Sustainable Use License",
+    "Commons Clause": "Commons Clause",
+    "OpenSSL": "OpenSSL License",
+    "Expat": "Expat License",
+    "PHP": "PHP License",
+    "Ruby": "Ruby License",
+    "IBM": "IBM Public License",
+    "ICU": "ICU License",
+    "Vim": "Vim License",
+    "FreeBSD": "FreeBSD License",
+    "NetBSD": "NetBSD License",
+    "OpenBSD": "OpenBSD License",
+    "CC0 (short)": "CC0 1.0",
 }
 
 # A short LICENSE carrying only its SPDX identifier is a
@@ -151,6 +184,20 @@ _SPDX_IDS = {
     # same statement under ids the set did not carry.
     "ms-rl", "afl-3.0", "osl-3.0", "ncsa",
     "bsd-1-clause", "apache-1.1", "psf-2.0",
+    # The versioned ids of licences already read by
+    # full text or bare acronym: a LICENSE carrying
+    # only "SSPL-1.0", "Elastic-2.0", "BUSL-1.1" or
+    # "Hippocratic-2.1" read as unrecognised beside
+    # "SSPL"/"Elastic License"/"Business Source
+    # License", in the SPDX-prefixed form too.
+    "sspl-1.0", "elastic-2.0", "busl-1.1",
+    "hippocratic-2.1", "odbl-1.0", "zpl-2.1",
+    "apsl-2.0", "lppl-1.3c", "cal-1.0",
+    "fsl-1.1-mit", "fsl-1.1-alv2", "rsalv2",
+    "polyform-noncommercial-1.0.0",
+    "polyform-small-business-1.0.0",
+    "openssl", "php-3.01", "ruby", "ibm-ppl",
+    "vim", "icu",
 }
 
 
@@ -270,6 +317,7 @@ def _licence_recognised(text):
         "mpl": "MPL-2.0", "epl": "EPL", "eupl": "EUPL",
         "sspl": "SSPL", "ofl": "OFL", "upl": "UPL",
         "bsd": "BSD", "cddl": "CDDL", "cpl": "CPL",
+        "cc0": "CC0",
     }.get(bare)
     if bare_family:
         names.append(bare_family)

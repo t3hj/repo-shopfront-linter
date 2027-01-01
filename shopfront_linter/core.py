@@ -3334,6 +3334,16 @@ def check_community_files(root: Path, report: Report):
             inline = {name for name in inline if name}
             if inline and inline <= manual:
                 return False
+            # A flow trigger filtered to tags only
+            # ("on: {push: {tags: ['v*']}}") runs on
+            # releases, never on a branch push or pull
+            # request: it gates nothing.
+            if re.search(r"\bpush\s*:", value) \
+                    and re.search(r"\btags\s*:", value) \
+                    and not re.search(
+                        r"\bbranches\s*:", value) \
+                    and "pull_request" not in value:
+                return False
         if not value:
             rest = text[trigger.end():]
             if not re.search(r"(?m)^[ \t]+\S", rest):
@@ -3362,8 +3372,119 @@ def check_community_files(root: Path, report: Report):
                     events.append([line])
                 elif events:
                     events[-1].append(line)
+            checkout_files = None
+
+            def _paths_match_nothing(event_lines):
+                # A paths filter naming only files the
+                # checkout does not hold ("paths:
+                # ['nope/**']") never fires on any change
+                # this repo can make. A pattern shape this
+                # reader cannot evaluate (braces, negation)
+                # keeps the benefit of the doubt.
+                nonlocal checkout_files
+                patterns = []
+                lines = event_lines
+                for i, line in enumerate(lines):
+                    flow = re.match(
+                        r"\s*paths\s*:\s*\[([^\]]*)\]",
+                        line)
+                    if flow:
+                        patterns.extend(
+                            item.strip(" \t\"'")
+                            for item in
+                            flow.group(1).split(",")
+                            if item.strip())
+                        continue
+                    if re.match(
+                            r"\s*paths\s*:\s*(?:#.*)?$",
+                            line):
+                        indent = len(line) - len(
+                            line.lstrip())
+                        for follow in lines[i + 1:]:
+                            if not follow.strip():
+                                continue
+                            findent = len(follow) - len(
+                                follow.lstrip())
+                            if findent <= indent:
+                                break
+                            item = re.match(
+                                r"\s*-\s*(.+?)\s*$",
+                                follow)
+                            if item:
+                                patterns.append(
+                                    item.group(1).strip(
+                                        "\"'"))
+                if not patterns or any(
+                        pattern.startswith("!")
+                        or "{" in pattern
+                        for pattern in patterns):
+                    return False
+                if checkout_files is None:
+                    checkout_files = []
+                    for path in sorted(root.rglob("*")):
+                        if len(checkout_files) >= 5000:
+                            break
+                        if ".git" in path.parts:
+                            continue
+                        if path.is_file() and _inside(
+                                root, path):
+                            checkout_files.append(
+                                path.relative_to(root)
+                                .as_posix())
+                def _matches(pattern, path):
+                    if not re.search(r"[*?\[]", pattern):
+                        plain = pattern.rstrip("/")
+                        return path == plain or \
+                            path.startswith(plain + "/")
+                    regex = ""
+                    index = 0
+                    while index < len(pattern):
+                        if pattern.startswith("**/", index):
+                            regex += "(?:.*/)?"
+                            index += 3
+                        elif pattern.startswith(
+                                "/**", index) and \
+                                index + 3 == len(pattern):
+                            regex += "(?:/.*)?"
+                            index += 3
+                        elif pattern.startswith(
+                                "**", index):
+                            regex += ".*"
+                            index += 2
+                        elif pattern[index] == "*":
+                            regex += "[^/]*"
+                            index += 1
+                        elif pattern[index] == "?":
+                            regex += "[^/]"
+                            index += 1
+                        else:
+                            regex += re.escape(
+                                pattern[index])
+                            index += 1
+                    return re.fullmatch(regex, path) \
+                        is not None
+                return not any(
+                    _matches(pattern, path)
+                    for pattern in patterns
+                    for path in checkout_files)
+
             def _neutered(event_lines):
                 body = "\n".join(event_lines)
+                # A push filtered to tags only runs on
+                # releases and gates no change; beside a
+                # pull_request event the other event is
+                # the CI and this one is just neutered.
+                name = re.match(
+                    r"\s*[\"']?([\w-]+)[\"']?\s*:",
+                    event_lines[0])
+                if name and name.group(1) == "push" \
+                        and re.search(
+                            r"(?m)^\s*tags\s*:", body) \
+                        and not re.search(
+                            r"(?m)^\s*branches\s*:", body):
+                    return True
+                if _paths_match_nothing(event_lines):
+                    return True
                 if re.search(
                         r"(?m)^\s*(?:branches|tags|paths)"
                         r"-ignore\s*:\s*\[[^\]]*"
@@ -3486,7 +3607,11 @@ def check_community_files(root: Path, report: Report):
                     r"\s*[\w-]+\s*:", line):
                 jobs.append({"off": False, "steps": False,
                              "uses": None, "runs_on": False,
-                             "coe": False, "step_list": []})
+                             "coe": False, "step_list": [],
+                             "matrix_empty": False,
+                             "strategy_indent": None,
+                             "matrix_indent": None,
+                             "matrix_key_indent": None})
                 key_indent = None
                 step_indent = None
                 in_steps = False
@@ -3504,6 +3629,41 @@ def check_community_files(root: Path, report: Report):
                     line.strip())
                 continue
             run_block_indent = None
+            # An empty matrix dimension (or include list)
+            # spawns no job at all: the workflow is green
+            # because nothing ran. An empty exclude list
+            # excludes nothing and is not empty.
+            if job["matrix_key_indent"] is not None:
+                if indent <= job["matrix_key_indent"]:
+                    job["matrix_empty"] = True
+                job["matrix_key_indent"] = None
+            if indent == key_indent and re.match(
+                    r"\s*strategy\s*:", line):
+                job["strategy_indent"] = indent
+            elif job["strategy_indent"] is not None \
+                    and indent > job["strategy_indent"]:
+                matrix_line = re.match(
+                    r"\s*matrix\s*:\s*(.*)$", line)
+                if matrix_line:
+                    job["matrix_indent"] = indent
+                    if re.search(
+                            r"(?<!exclude)\w[\w-]*\s*:"
+                            r"\s*\[\s*\]",
+                            matrix_line.group(1)):
+                        job["matrix_empty"] = True
+                elif job["matrix_indent"] is not None \
+                        and indent > job["matrix_indent"]:
+                    dimension = re.match(
+                        r"\s*([\w-]+)\s*:\s*(.*)$", line)
+                    if dimension and \
+                            dimension.group(1) != "exclude":
+                        if re.fullmatch(
+                                r"\[\s*\]\s*(?:#.*)?",
+                                dimension.group(2)):
+                            job["matrix_empty"] = True
+                        elif not dimension.group(2).strip():
+                            job["matrix_key_indent"] = \
+                                indent
             if indent == key_indent:
                 in_steps = False
                 if job["steps"] == "pending" and \
@@ -3586,7 +3746,8 @@ def check_community_files(root: Path, report: Report):
                 "\n".join(step["run"]), root)
 
         def _runnable(job):
-            if job["off"] or job["coe"]:
+            if job["off"] or job["coe"] \
+                    or job["matrix_empty"]:
                 return False
             if job["steps"] is True:
                 # No runs-on is rejected by GitHub; a

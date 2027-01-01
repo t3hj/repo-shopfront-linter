@@ -4050,6 +4050,19 @@ class TestRound77Shopfront(unittest.TestCase):
                       "AKIA" + "A" * 16,
                       "-----BEGIN RSA PRIVATE KEY-----",
                       "password: hunter2secret",
+                      # Stripe secret/restricted keys, a
+                      # webhook signing secret and webhook
+                      # URLs pasted as plain text scored as
+                      # a tidy shopfront beside ghp_.
+                      "sk_live_" + "a1" * 16,
+                      "rk_test_" + "b2" * 16,
+                      "whsec_" + "c3" * 16,
+                      "https://hooks.slack.com/services/"
+                      "T123ABC456/B123ABC456/"
+                      "abcdefghijklmnopqrstuvwx",
+                      "https://discord.com/api/webhooks/"
+                      "123456789/abcdefghijklmnopqrstuvwxyz"
+                      "0123456789",
                       "```\nAPI_KEY=hunter2secret\n```"):
             with tempfile.TemporaryDirectory() as tmp:
                 root = make_repo(
@@ -4063,6 +4076,13 @@ class TestRound77Shopfront(unittest.TestCase):
                                      finding.message)
         for extra in ("API_KEY=your-api-key-here",
                       "password: changeme123",
+                      # A publishable key is not a secret,
+                      # and the documented webhook example
+                      # is a placeholder.
+                      "pk_live_" + "a1" * 16,
+                      "https://hooks.slack.com/services/"
+                      "T00000000/B00000000/"
+                      "XXXXXXXXXXXXXXXXXXXXXXXX",
                       "token: example-token-123456"):
             with tempfile.TemporaryDirectory() as tmp:
                 root = make_repo(

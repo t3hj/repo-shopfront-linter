@@ -882,12 +882,21 @@ def _project_metadata(root: Path):
             try:
                 import tomllib
             except ImportError:  # Python 3.10
-                tomllib = None
+                try:
+                    import tomli as tomllib
+                except ImportError:
+                    tomllib = None
             if tomllib is not None:
                 try:
                     tomllib.loads(_read(pyproject_path))
                 except (OSError, ValueError):
                     problems.append("pyproject.toml")
+            else:
+                for raw in _read(pyproject_path).splitlines():
+                    line = raw.strip()
+                    if line and not line.startswith('#') and ((line.startswith('[') and not line.endswith(']')) or re.match(r"[A-Za-z0-9_.-]+\s*=\s*(#.*)?$", line)):
+                        problems.append("pyproject.toml")
+                        break
     pyproject = _read(pyproject_path) \
         if _inside(root, pyproject_path) else ""
     # Section-aware: a version under [tool.other] or a

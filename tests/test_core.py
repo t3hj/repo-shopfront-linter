@@ -1422,5 +1422,31 @@ class TestUnsafeReadmeLinks(unittest.TestCase):
                     " ".join(f.message for f in report.findings))
 
 
+class TestUndefinedReferenceLinks(unittest.TestCase):
+    def test_reference_without_definition_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(
+                tmp,
+                readme=GOOD_README
+                + "\nSee [the guide][missing] and ![img][gone].\n")
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            messages = [f.message for f in report.findings
+                        if f.check == "readme.local-links"]
+            self.assertTrue(
+                any("missing" in m for m in messages), messages)
+            self.assertTrue(
+                any("gone" in m for m in messages), messages)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(
+                tmp,
+                readme=GOOD_README
+                + "\nSee [the guide][guide].\n\n"
+                "[guide]: docs/guide.md\n")
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertNotIn(
+                "readme.local-links",
+                [f.check for f in report.findings])
+
+
 if __name__ == "__main__":
     unittest.main()

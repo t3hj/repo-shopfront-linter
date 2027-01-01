@@ -899,6 +899,26 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
         report.add("readme.local-links", "error",
                    f"README links to missing file: {target}",
                    "Fix the path or remove the link.")
+    # A reference link with no definition renders as literal
+    # bracketed text, not a link: [guide][missing] passed
+    # because only definitions were read as targets.
+    def _label(value):
+        return " ".join(value.split()).casefold()
+
+    defined = {_label(label) for label in re.findall(
+        r"^\s{0,3}\[([^\]]+)\]:", text, re.M)}
+    undefined = set()
+    for text_part, label in re.findall(
+            r"!?\[([^\]]*)\]\[([^\]]*)\]", text):
+        wanted = _label(label or text_part)
+        if wanted and not wanted.startswith("^") \
+                and wanted not in defined:
+            undefined.add(label or text_part)
+    for label in sorted(undefined)[:5]:
+        report.add(
+            "readme.local-links", "error",
+            f"README reference link has no definition: [{label}]",
+            "Add the reference definition or use an inline link.")
 
 
 def _check_stale_claims(text: str, report: Report, today: date):

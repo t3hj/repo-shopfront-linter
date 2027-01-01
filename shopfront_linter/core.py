@@ -26,6 +26,7 @@ KNOWN_CHECKS = frozenset({
     "readme.unsafe-links", "stale.year",
     "stale.version-claim", "licence.exists", "licence.recognised",
     "licence.year", "licence.holder",
+    "licence.mismatch",
     "metadata.description", "metadata.topics",
     "metadata.homepage", "stale.version-mismatch", "badges.repo",
     "badges.ci", "social-preview.exists", "social-preview.size",
@@ -508,6 +509,14 @@ def _project_metadata(root: Path):
         if match:
             meta.setdefault(match.group(1),
                             match.group(2) or match.group(3))
+        # license = "MIT" and license = {text = "MIT"} are
+        # the declared licence beside the LICENSE file.
+        match = re.match(
+            r"""^\s*licen[cs]e\s*=\s*(?:\{[^}]*text\s*=\s*)?"""
+            r"""(?:"([^"]+)"|'([^']+)')""", line)
+        if match:
+            meta.setdefault("licence",
+                            match.group(1) or match.group(2))
     package = root / "package.json"
     if package.is_file() and _inside(root, package):
         def _no_duplicates(pairs):
@@ -537,6 +546,8 @@ def _project_metadata(root: Path):
         for key in ("description", "version", "homepage"):
             if isinstance(data.get(key), str):
                 meta.setdefault(key, data[key])
+        if isinstance(data.get("license"), str):
+            meta.setdefault("licence", data["license"])
     return meta
 
 
@@ -968,12 +979,44 @@ def check_licence(root: Path, report: Report, today: date):
         if candidate_text.strip() and not text.strip():
             licence, text = candidate, candidate_text
     report.ran("licence.recognised", "licence.year",
-               "licence.holder")
+               "licence.holder", "licence.mismatch")
     recognised = _licence_recognised(text)
     if not recognised:
         report.add("licence.recognised", "warning",
                    "Licence file does not match a recognised licence text",
                    "Use the standard text for MIT/Apache/GPL etc. so GitHub detects it.")
+    # A declared licence that disagrees with the LICENSE
+    # file (pyproject says Apache-2.0, the file is MIT)
+    # leaves reusers guessing which terms apply.
+    declared = _project_metadata(root).get("licence", "")
+    declared_id = declared.strip().lower()
+    if declared_id in _SPDX_IDS and recognised:
+        families = {
+            "MIT": {"mit", "mit-0"},
+            "Apache-2.0": {"apache-2.0"},
+            "GPL": {"gpl-2.0", "gpl-3.0"},
+            "LGPL": {"lgpl-2.1", "lgpl-3.0"},
+            "AGPL": {"agpl-3.0"},
+            "BSD": {"bsd-2-clause", "bsd-3-clause", "0bsd"},
+            "MPL-2.0": {"mpl-2.0"},
+            "ISC": {"isc"},
+            "Unlicense": {"unlicense"},
+            "EPL": {"epl-1.0", "epl-2.0"},
+            "CC0": {"cc0-1.0"},
+        }
+        known = set()
+        for name in recognised:
+            if name.startswith("SPDX "):
+                known.add(name[5:])
+            known.update(families.get(name, set()))
+        if known and declared_id not in known:
+            report.add(
+                "licence.mismatch", "warning",
+                f"Project metadata declares {declared} but "
+                "the licence file reads as "
+                + ", ".join(recognised),
+                "Make the declared licence and the LICENSE "
+                "file agree.")
     # A range (Copyright 2020-2026) is current at its end year;
     # taking the first year found called it six years stale. A
     # list (Copyright 2020, 2024, 2026) is the same shape: every

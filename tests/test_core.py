@@ -445,11 +445,11 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp)
             report = lint(root, metadata=GOOD_META, today=TODAY)
-            self.assertEqual(report.checks_run, 28)
+            self.assertEqual(report.checks_run, 29)
             disabled = lint(root, metadata=GOOD_META, today=TODAY,
                             disabled=["licence.exists",
                                       "social-preview.size"])
-            self.assertEqual(disabled.checks_run, 26)
+            self.assertEqual(disabled.checks_run, 27)
 
     def test_bogus_ihdr_fields_are_not_a_preview(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1462,6 +1462,30 @@ class TestLicenceHolderAndFutureYear(unittest.TestCase):
                 self.assertIn(
                     check, [f.check for f in report.findings],
                     licence)
+
+
+class TestLicenceMismatch(unittest.TestCase):
+    def test_declared_licence_disagreeing_with_file_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / "pyproject.toml").write_text(
+                '[project]\nversion = "1.2.3"\n'
+                'description = "Tidy tables from plain lists"\n'
+                'license = {text = "Apache-2.0"}\n')
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertIn(
+                "licence.mismatch",
+                [f.check for f in report.findings])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / "pyproject.toml").write_text(
+                '[project]\nversion = "1.2.3"\n'
+                'description = "Tidy tables from plain lists"\n'
+                'license = {text = "MIT"}\n')
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            self.assertNotIn(
+                "licence.mismatch",
+                [f.check for f in report.findings])
 
 
 if __name__ == "__main__":

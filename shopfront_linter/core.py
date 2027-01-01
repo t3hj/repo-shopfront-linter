@@ -1925,7 +1925,20 @@ def check_licence(root: Path, report: Report, today: date,
             r"(mit|apache|gpl|lgpl|agpl|bsd|isc|unlicense|"
             r"mpl|cc0|zlib)\b",
             _strip_html_comments(readme_text))
-        if claim:
+        # A static licence badge is the same claim in
+        # picture form: /badge/license-GPL--3.0-blue over
+        # an MIT LICENSE file scored as agreeing, because
+        # only prose claims were cross-checked. Both are
+        # checked: a correct prose claim does not excuse
+        # a contradicting badge beside it.
+        badge = re.search(
+            r"(?i)(?:img\.shields\.io/badge/licen[cs]e-"
+            r"|badgen\.net/badge/licen[cs]e/)"
+            r"(mit|apache|gpl|lgpl|agpl|bsd|isc|"
+            r"unlicense|mpl|cc0|zlib)\b",
+            _strip_html_comments(readme_text))
+        claims = [found for found in (claim, badge) if found]
+        for claim in claims:
             claimed = next(
                 group for group in claim.groups() if group)
             claimed = claimed.lower()
@@ -2794,6 +2807,61 @@ def check_badges(readme_text: str, report: Report, metadata: dict,
                     f"is not in the repository",
                     "Point the badge at a workflow that "
                     "exists, or add the workflow.")
+        # A static badge claiming a measured result is a
+        # claim with nothing behind it: shields
+        # /badge/tests-passing-green, /badge/coverage-100%
+        # and /badge/downloads-1M (and the badgen and
+        # /static/v1 spellings) scored as tidy beside a
+        # real CI badge, because only the CI-satisfying
+        # shape was checked, never the extra fake ones.
+        # A static label that is not a measurement
+        # (python-3.12, license-MIT, status-stable) stays.
+        static = None
+        if host == "img.shields.io" and path.startswith(
+                "/badge/"):
+            body = path[len("/badge/"):]
+            body = re.sub(r"\.svg$", "", body, flags=re.I)
+            segments = re.split(r"(?<!-)-(?!-)", body)
+            if len(segments) >= 2:
+                static = (segments[0], "-".join(
+                    segments[1:-1] if len(segments) > 2
+                    else segments[1:]))
+        elif host == "img.shields.io" and path == "/static/v1":
+            query = dict(
+                pair.split("=", 1) for pair in
+                parts.query.split("&") if "=" in pair)
+            if "label" in query and "message" in query:
+                static = (unquote(query["label"]),
+                          unquote(query["message"]))
+        elif host == "badgen.net" and path.startswith(
+                "/badge/"):
+            segments = path[len("/badge/"):].split("/")
+            if len(segments) >= 2:
+                static = (segments[0], segments[1])
+        if static:
+            label = static[0].replace("--", "-") \
+                .replace("_", " ").strip().lower()
+            message = static[1].replace("--", "-") \
+                .replace("_", " ").strip().lower()
+            measured = {
+                "build", "tests", "test", "ci", "coverage",
+                "codecov", "coveralls", "downloads",
+                "download", "stars", "forks", "issues",
+                "checks", "pipeline", "actions", "workflow",
+                "pull requests", "prs"}
+            result = re.fullmatch(
+                r"passing|passed|failing|failed|success|"
+                r"successful|green|ok|\d+(?:\.\d+)?\s*%|"
+                r"\d+(?:\.\d+)?[km]?(?:\+|/month|/day)?|"
+                r"\d+/\d+", message)
+            if label in measured and result:
+                report.add(
+                    "badges.ci", "warning",
+                    f"Static badge claims {label} "
+                    f"{message} with no live service "
+                    "behind it",
+                    "Use the live CI/coverage badge, or "
+                    "drop the static claim.")
         # The click target is part of the claim: an
         # own-repository badge linking to another
         # repository's actions page passed in silence.

@@ -102,6 +102,7 @@ LICENCE_MARKERS = {
     "Zlib (libpng)": "zlib/libpng license",
     "CC0 (zero)": "Creative Commons Zero",
     "CDDL (acronym)": "CDDL",
+    "CPL": "Common Public License",
 }
 
 # A short LICENSE carrying only its SPDX identifier is a
@@ -119,7 +120,7 @@ _SPDX_IDS = {
     # set did not carry; their full texts recognised.
     "blueoak-1.0.0", "gfdl-1.3", "gfdl-1.2",
     "cc-by-nc-4.0", "cc-by-nd-4.0", "cc-by-nc-sa-4.0",
-    "cc-by-nc-nd-4.0", "lgpl-2.0", "mpl-1.1", "x11",
+    "cc-by-nc-nd-4.0", "lgpl-2.0", "mpl-1.1", "x11", "cpl-1.0",
 }
 
 
@@ -2132,6 +2133,7 @@ def check_licence(root: Path, report: Report, today: date,
             "Artistic": {"artistic-2.0"},
             "CDDL": {"cddl-1.0"}, "EUPL": {"eupl-1.2"},
             "0BSD": {"0bsd"}, "X11": {"x11"},
+            "CPL": {"cpl-1.0"},
         }
         known = set()
         for name in recognised:

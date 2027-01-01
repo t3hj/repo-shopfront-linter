@@ -1100,6 +1100,40 @@ def check_readme(root: Path, report: Report, today: date):
             total += value
         if total % 10 == 0:
             secrets_found += 1
+    # An IBAN pasted into the README is the same
+    # publication as a card number and scored tidy
+    # beside it. Mod-97 plus the country/check-digit
+    # shape only, so order references stay prose, and
+    # the documented example IBANs are examples, not
+    # an account to rotate. The finding counts them;
+    # it never quotes the number back.
+    _example_ibans = {
+        "GB29NWBK60161331926819",
+        "DE89370400440532013000",
+        "FR1420041010050500013M02606",
+        "CH9300762011623852957",
+        "ES9121000418450200051332",
+        "IT60X0542811101000000123456",
+        "NL91ABNA0417164300",
+        "BE68539007547034"}
+    for candidate in re.findall(
+            r"\b[A-Za-z]{2}\d{2}"
+            r"(?: ?[A-Za-z0-9]{4}){2,7}"
+            r"(?: ?[A-Za-z0-9]{1,3})?\b", text):
+        compact = candidate.replace(" ", "").upper()
+        if compact in _example_ibans or not (
+                15 <= len(compact) <= 34):
+            continue
+        rearranged = compact[4:] + compact[:4]
+        remainder = 0
+        for char in rearranged:
+            digits = (char if char.isdigit()
+                      else str(ord(char) - 55))
+            for digit in digits:
+                remainder = (remainder * 10
+                             + int(digit)) % 97
+        if remainder == 1:
+            secrets_found += 1
     for value in re.findall(
             r"(?i)\b(?:api[_-]?key|client[_-]?secret|"
             r"access[_-]?token|auth[_-]?token|password|"

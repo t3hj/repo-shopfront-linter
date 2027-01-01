@@ -1017,6 +1017,18 @@ class TestLocalLinkFormsRound35(unittest.TestCase):
                     "readme.local-links",
                     [f.check for f in report.findings], link)
 
+class TestLicenceYearFormsRound35(unittest.TestCase):
+    def test_symbol_copyright_years_count(self):
+        for licence in ("MIT License\n\n© 2019 Acme\n",
+                        "MIT License\n\n(c) 2019 Acme\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(tmp, licence=licence)
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn(
+                    "licence.year",
+                    [f.check for f in report.findings], licence)
+
 
 if __name__ == "__main__":
     unittest.main()

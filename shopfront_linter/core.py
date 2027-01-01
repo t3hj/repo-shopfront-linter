@@ -763,7 +763,11 @@ def check_licence(root: Path, report: Report, today: date):
     # year on the copyright line counts, not just the first.
     years = []
     for line in text.splitlines():
-        if "copyright" in line.lower():
+        # "© 2019" and "(c) 2019" are the same copyright
+        # line without the word: both read as no year at
+        # all, so a stale licence passed as current.
+        if "copyright" in line.lower() or "©" in line \
+                or "(c)" in line.lower():
             years.extend(int(y) for y in re.findall(r"\b(20\d{2})\b", line))
     if years and max(years) < today.year - 1:
         report.add("licence.year", "info",

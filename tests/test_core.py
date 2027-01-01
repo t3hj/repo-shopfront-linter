@@ -1137,6 +1137,25 @@ class TestMoreEmbeddedLinksAndAlt(unittest.TestCase):
                 "readme.image-alt",
                 [f.check for f in report.findings])
 
+class TestIdnAndIpv6Homepages(unittest.TestCase):
+    def test_idn_and_public_ipv6_homepages_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            for homepage in (
+                    "https://m\u00fcnchen.de/",
+                    "https://[2001:4860:4860::8888]/"):
+                meta = dict(GOOD_META, homepage=homepage)
+                report = lint(root, metadata=meta, today=TODAY)
+                self.assertNotIn(
+                    "metadata.homepage",
+                    [f.check for f in report.findings], homepage)
+            meta = dict(GOOD_META,
+                        homepage="https://[::1]/")
+            report = lint(root, metadata=meta, today=TODAY)
+            self.assertIn(
+                "metadata.homepage",
+                [f.check for f in report.findings])
+
 
 if __name__ == "__main__":
     unittest.main()

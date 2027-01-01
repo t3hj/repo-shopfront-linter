@@ -881,11 +881,15 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
         except ValueError:
             port = -1
         labels = host.split(".")
+        # An IDN host (münchen.de) resolves in every
+        # browser; an ASCII-only label pattern called it
+        # invalid. Unicode letters/digits are label text,
+        # underscore and edge hyphens still are not.
         invalid_host = (
             port == 0 or port == -1 or len(host) > 253
             or (":" not in host and any(
                 not re.fullmatch(
-                    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",
+                    r"[^\W_](?:[^\W_]|-(?=[^\W_])){0,62}",
                     label)
                 for label in labels)))
         if invalid_host:
@@ -988,7 +992,8 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                                   # names, .arpa is infrastructure.
                                   ".test", ".invalid", ".example",
                                   ".arpa")) \
-                or host == "::1" or "." not in host \
+                or host == "::1" \
+                or ("." not in host and ":" not in host) \
                 or _is_private_ip(host):
             report.add("metadata.homepage", "warning",
                        f"Homepage points at {host}, which visitors "

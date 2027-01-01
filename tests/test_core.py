@@ -3142,5 +3142,97 @@ class TestRound69StaticBadgesAndManualCi(unittest.TestCase):
         self.assertIn("community.ci", self.checks(report))
 
 
+class TestRound70AltTextAndEchoCi(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def _lint(self, mutate=None, readme=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp, readme=readme) \
+                if readme else make_repo(tmp)
+            if mutate:
+                mutate(root)
+            return lint(root, metadata=GOOD_META, today=TODAY)
+
+    def test_alt_text_and_label_claims_flag(self):
+        # Alt text claiming tests/coverage over a static
+        # python badge, and static badges hiding the claim
+        # in the label or a checkmark, scored 99/100 beside
+        # a real CI badge.
+        for extra in (
+                "![tests passing](https://img.shields.io/"
+                "badge/python-3.12-blue)",
+                "![coverage 100%](https://img.shields.io/"
+                "badge/python-3.12-blue)",
+                '<img alt="tests passing" src="https://'
+                'img.shields.io/badge/python-3.12-blue">',
+                "![x](https://img.shields.io/badge/"
+                "test%20results-passing-green)",
+                "![x](https://img.shields.io/badge/"
+                "coverage_100%25-brightgreen)",
+                "![x](https://img.shields.io/badge/"
+                "checks-%E2%9C%93-green)",
+                "![x](https://img.shields.io/badge/"
+                "tests-42%20passing-green)"):
+            report = self._lint(
+                readme=GOOD_README + "\n" + extra + "\n")
+            self.assertIn("badges.ci", self.checks(report),
+                          extra)
+        for extra in (
+                "![CI](https://img.shields.io/badge/"
+                "python-3.12-blue)",
+                "![tests](https://img.shields.io/badge/"
+                "python-3.12-blue)",
+                "![stars](https://img.shields.io/github/"
+                "stars/acme/widget)"):
+            report = self._lint(
+                readme=GOOD_README + "\n" + extra + "\n")
+            self.assertNotIn("badges.ci",
+                             self.checks(report), extra)
+
+    def test_reusable_only_and_echo_target_ci_is_not_ci(self):
+        def workflow(script, trigger="[push]"):
+            return lambda root: (
+                root / ".github/workflows/ci.yml").write_text(
+                "name: CI\non: " + trigger + "\njobs:\n"
+                "  test:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: " + script + "\n")
+
+        def with_file(script, name, content,
+                      trigger="[push]"):
+            def mutate(root):
+                workflow(script, trigger)(root)
+                (root / name).write_text(content)
+            return mutate
+
+        for mutate in (
+                workflow("pytest", "workflow_call"),
+                with_file("make test", "Makefile",
+                          "test:\n\techo ok\n"),
+                with_file("make test", "Makefile",
+                          "test:\n\t-pytest\n"),
+                with_file("npm test", "package.json",
+                          '{"scripts": {"test": "echo ok"}}'),
+                with_file("npm run test", "package.json",
+                          '{"scripts": '
+                          '{"test": "jest || true"}}')):
+            report = self._lint(mutate)
+            self.assertIn("community.ci",
+                          self.checks(report))
+        for mutate in (
+                workflow("pytest", "[push, workflow_call]"),
+                with_file("make test", "Makefile",
+                          "test:\n\tpytest\n"),
+                with_file("make test", "Makefile",
+                          "build:\n\tpytest\n"),
+                with_file("npm test", "package.json",
+                          '{"scripts": {"test": "jest"}}'),
+                with_file("make test; pytest", "Makefile",
+                          "test:\n\techo ok\n")):
+            report = self._lint(mutate)
+            self.assertNotIn("community.ci",
+                             self.checks(report))
+
+
 if __name__ == "__main__":
     unittest.main()

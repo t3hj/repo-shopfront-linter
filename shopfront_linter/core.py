@@ -2949,6 +2949,17 @@ def _script_can_fail(script):
     the tests fail, and after "set +e" only the last
     command's status is the step's."""
     noop = r"(?:echo\b.*|printf\b.*|true|:|exit\s+0|pwd)"
+    # Collecting is not testing: "pytest --collect-only"
+    # (and --co / --version / --help) runs zero tests and
+    # counted as CI beside a green badge. A real run in
+    # the same script still counts.
+    collect_only = (
+        r"(?:[A-Za-z_]\w*=\S+\s+)*"
+        r"(?:python3?(?:\.\d+)?\s+-m\s+)?pytest\b"
+        r"(?:\s+[^&|;]*)?\s(?:--collect-only|--co)"
+        r"(?:\s[^&|;]*)?"
+        r"|(?:python3?(?:\.\d+)?\s+-m\s+)?pytest\s+"
+        r"(?:--version|--help|-h)")
     lines = [line.strip() for line in str(script).splitlines()
              if line.strip()
              and not line.strip().startswith("#")]
@@ -2964,7 +2975,8 @@ def _script_can_fail(script):
         counts = False
         for part in re.split(r";", line):
             part = part.strip()
-            if not part or re.fullmatch(noop, part):
+            if not part or re.fullmatch(noop, part) \
+                    or re.fullmatch(collect_only, part):
                 continue
             if part.startswith("!"):
                 continue
@@ -2976,7 +2988,9 @@ def _script_can_fail(script):
                 # Every failure path lands on a no-op:
                 # the command cannot fail the step.
                 continue
-            if re.fullmatch(noop, guarded[0].strip()):
+            if re.fullmatch(noop, guarded[0].strip()) \
+                    or re.fullmatch(
+                        collect_only, guarded[0].strip()):
                 continue
             counts = True
         if counts and not set_plus_e:
@@ -3053,6 +3067,20 @@ def check_community_files(root: Path, report: Report):
         value = trigger.group(1).strip()
         if value in ("[]", "{}", "null", "~"):
             return False
+        # A manual-only or nightly-only trigger never
+        # gates a change: "on: workflow_dispatch" and
+        # "on: schedule" counted as CI present beside a
+        # badge that only moves when somebody remembers
+        # to run it. Push/pull_request beside them is CI.
+        manual = {"workflow_dispatch", "schedule"}
+        if value:
+            inline = {
+                token.strip(" \t[]{}\"'").split(":")[0]
+                .strip(" \t[]{}\"'")
+                for token in value.split(",")}
+            inline = {name for name in inline if name}
+            if inline and inline <= manual:
+                return False
         if not value:
             rest = text[trigger.end():]
             if not re.search(r"(?m)^[ \t]+\S", rest):
@@ -3112,8 +3140,16 @@ def check_community_files(root: Path, report: Report):
                                     follow):
                                 return True
                 return False
+            def _manual(event_lines):
+                name = re.match(
+                    r"\s*[\"']?([\w-]+)[\"']?\s*:",
+                    event_lines[0])
+                return bool(name) and \
+                    name.group(1) in manual
+
             if not events or all(
-                    _neutered(event) for event in events):
+                    _neutered(event) or _manual(event)
+                    for event in events):
                 return False
         # "jobs: {}" runs nothing, and a bare "jobs:" with no
         # job under it is the same empty promise. A flow

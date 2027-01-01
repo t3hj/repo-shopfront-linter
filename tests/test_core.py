@@ -3020,5 +3020,51 @@ class TestPlaceholderDescription(unittest.TestCase):
                 "metadata.description",
                 {f.check for f in report.findings})
 
+class TestRound68CiAndLicence(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def _lint(self, mutate):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            mutate(root)
+            return lint(root, metadata=GOOD_META, today=TODAY)
+
+    def test_failure_swallowing_ci_is_not_ci(self):
+        # "pytest || true" and "! pytest" go green exactly
+        # when the tests fail; a plain pytest (even with a
+        # trailing exit 0 under bash -e) still counts.
+        def workflow(script):
+            return lambda root: (
+                root / ".github/workflows/ci.yml").write_text(
+                "name: CI\non: [push]\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n    steps:\n"
+                "      - run: " + script + "\n")
+        for script in ("pytest || true", "pytest || echo failed",
+                       "! pytest", "pytest || :"):
+            report = self._lint(workflow(script))
+            self.assertIn("community.ci", self.checks(report),
+                          script)
+        for script in ("pytest", "pytest; exit 0",
+                       "pytest || exit 1"):
+            report = self._lint(workflow(script))
+            self.assertNotIn("community.ci",
+                             self.checks(report), script)
+
+    def test_licence_claim_and_restriction_mismatch(self):
+        # README "MIT licensed" over a GPL file, and an MIT
+        # header over a no-copying body, both scored clean.
+        report = self._lint(lambda root: (
+            root / "LICENSE").write_text(
+            "GNU GENERAL PUBLIC LICENSE\nVersion 3\n"))
+        self.assertIn("licence.mismatch", self.checks(report))
+        report = self._lint(lambda root: (
+            root / "LICENSE").write_text(
+            "MIT License\n\nCopyright 2026 Acme. All "
+            "rights reserved. No copying, no distribution, "
+            "no use without written permission.\n"))
+        self.assertIn("licence.mismatch", self.checks(report))
+
+
 if __name__ == "__main__":
     unittest.main()

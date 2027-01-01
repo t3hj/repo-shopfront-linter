@@ -467,11 +467,11 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp)
             report = lint(root, metadata=GOOD_META, today=TODAY)
-            self.assertEqual(report.checks_run, 31)
+            self.assertEqual(report.checks_run, 32)
             disabled = lint(root, metadata=GOOD_META, today=TODAY,
                             disabled=["licence.exists",
                                       "social-preview.size"])
-            self.assertEqual(disabled.checks_run, 29)
+            self.assertEqual(disabled.checks_run, 30)
 
     def test_bogus_ihdr_fields_are_not_a_preview(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -3970,6 +3970,139 @@ class TestRound76CiTheatre(unittest.TestCase):
                 readme=GOOD_README + "\n" + link + "\n")
             self.assertIn("readme.unsafe-links",
                           self.checks(report), link)
+
+
+class TestRound77Shopfront(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def lint_workflow(self, workflow):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / ".github/workflows/ci.yml").write_text(
+                workflow)
+            return lint(root, metadata=GOOD_META,
+                        today=TODAY)
+
+    def test_flow_env_and_env_override_precedence(self):
+        # Flow env counted as CI at every level, and a
+        # nearer override back to a real run was ignored.
+        base = ("name: CI\non: [push]\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n")
+        for workflow in (
+                base + "    env: {PYTEST_ADDOPTS: "
+                "'--collect-only'}\n    steps:\n"
+                "      - run: pytest\n",
+                base + "    steps:\n      - run: pytest\n"
+                "        env: {PYTEST_ADDOPTS: "
+                "'--collect-only'}\n",
+                "name: CI\non: [push]\n"
+                "env: {PYTEST_ADDOPTS: '--collect-only'}\n"
+                "jobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: pytest\n"):
+            self.assertIn(
+                "community.ci",
+                self.checks(self.lint_workflow(workflow)),
+                workflow)
+        for workflow in (
+                "name: CI\non: [push]\nenv:\n"
+                "  PYTEST_ADDOPTS: --collect-only\n"
+                "jobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: pytest\n"
+                "        env: {PYTEST_ADDOPTS: ''}\n",
+                base + "    env:\n"
+                "      PYTEST_ADDOPTS: --collect-only\n"
+                "    steps:\n      - run: pytest\n"
+                "        env:\n"
+                "          PYTEST_ADDOPTS: --tb=short\n"):
+            self.assertNotIn(
+                "community.ci",
+                self.checks(self.lint_workflow(workflow)),
+                workflow)
+
+    def test_zero_test_selectors_and_constant_off(self):
+        base = ("name: CI\non: [push]\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n")
+        for step in ("      - run: pytest -k 'not test'\n",
+                     "      - run: jest "
+                     "--testNamePattern='^$'\n",
+                     "      - run: vitest run -t '^$'\n",
+                     "      - run: pytest\n"
+                     "        if: ${{ always() && false }}\n",
+                     "      - run: pytest\n"
+                     "        if: ${{ failure() || false }}\n"):
+            self.assertIn(
+                "community.ci",
+                self.checks(self.lint_workflow(base + step)),
+                step)
+        self.assertNotIn(
+            "community.ci",
+            self.checks(self.lint_workflow(
+                base + "      - run: pytest -k test_login\n")))
+
+    def test_readme_secrets_and_handlers(self):
+        # A pasted credential, private-key block and
+        # inline handler scored as a tidy shopfront.
+        for extra in ("Token: ghp_" + "a" * 36,
+                      "AKIA" + "A" * 16,
+                      "-----BEGIN RSA PRIVATE KEY-----",
+                      "password: hunter2secret",
+                      "```\nAPI_KEY=hunter2secret\n```"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + extra)
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn("readme.secrets",
+                              self.checks(report), extra)
+                for finding in report.findings:
+                    self.assertNotIn("hunter2secret",
+                                     finding.message)
+        for extra in ("API_KEY=your-api-key-here",
+                      "password: changeme123",
+                      "token: example-token-123456"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + extra)
+                self.assertNotIn(
+                    "readme.secrets",
+                    self.checks(lint(
+                        root, metadata=GOOD_META,
+                        today=TODAY)), extra)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(
+                tmp, readme=GOOD_README
+                + '\n<svg onload="alert(1)"></svg>\n')
+            self.assertIn(
+                "readme.unsafe-links",
+                self.checks(lint(root, metadata=GOOD_META,
+                                 today=TODAY)))
+
+    def test_unsafe_link_not_also_broken_and_holder(self):
+        # An unsafe target was double-charged as a
+        # missing local file; TODO holders passed.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(
+                tmp, readme=GOOD_README
+                + '\n<a href="&#106;avascript:alert(1)">'
+                "x</a>\n")
+            checks = self.checks(lint(
+                root, metadata=GOOD_META, today=TODAY))
+            self.assertIn("readme.unsafe-links", checks)
+            self.assertNotIn("readme.local-links", checks)
+        for holder in ("TODO", "XXX", "[year]"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, licence=MIT.replace(
+                        "2026 Acme", f"2026 {holder}"))
+                self.assertIn(
+                    "licence.holder",
+                    self.checks(lint(
+                        root, metadata=GOOD_META,
+                        today=TODAY)), holder)
 
 
 if __name__ == "__main__":

@@ -2178,6 +2178,33 @@ class TestOfficeEditorAndIntranetLinks(unittest.TestCase):
                        root / ".shopfront.json")
             self.assertEqual(main([str(root)]), 2)
 
+    def test_broken_project_files_are_flagged(self):
+        # A broken package.json/pyproject.toml was silently
+        # read as no metadata: the checks that read it did
+        # not run and the score never said so.
+        for name, content in (("package.json", "{broken"),
+                              ("package.json", "[1, 2]"),
+                              ("pyproject.toml",
+                               "[project\nversion=")):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "README.md").write_text("# X\n")
+                (root / name).write_text(content)
+                checks = [f.check for f in
+                          lint(root, today=TODAY).findings]
+                self.assertIn("metadata.project-files",
+                              checks, (name, content))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text("# X\n")
+            (root / "package.json").write_text(
+                '{"name": "x", "version": "1.0.0"}')
+            (root / "pyproject.toml").write_text(
+                '[project]\nname = "x"\nversion = "1.0.0"\n')
+            checks = [f.check for f in
+                      lint(root, today=TODAY).findings]
+            self.assertNotIn("metadata.project-files", checks)
+
 
 if __name__ == "__main__":
     unittest.main()

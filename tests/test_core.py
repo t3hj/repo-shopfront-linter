@@ -3654,5 +3654,114 @@ class TestRound74NegationFiltersAndSetupJobs(unittest.TestCase):
                          self.checks(report))
 
 
+class TestRound75ShellAndRunsOn(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def _lint(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / ".github/workflows/ci.yml").write_text(text)
+            return lint(root, metadata=GOOD_META, today=TODAY)
+
+    def _workflow(self, script="pytest", stepextra="",
+                  jobextra="", topextra=""):
+        return ("name: CI\non: [push]\n" + topextra
+                + "jobs:\n  test:\n" + jobextra
+                + "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - " + stepextra
+                + "run: " + script + "\n")
+
+    def test_noop_shell_is_not_ci(self):
+        # A no-op custom shell never executes the script
+        # and always exits 0, at step, job-defaults and
+        # workflow-defaults level alike.
+        for text in (
+                self._workflow(
+                    stepextra="shell: 'true {0}'\n        "),
+                self._workflow(
+                    stepextra="shell: ': {0}'\n        "),
+                self._workflow(
+                    stepextra="shell: 'echo {0}'\n        "),
+                self._workflow(
+                    stepextra="shell: 'cat {0}'\n        "),
+                self._workflow(
+                    jobextra="    defaults:\n      run:\n"
+                    "        shell: 'true {0}'\n"),
+                self._workflow(
+                    topextra="defaults:\n  run:\n"
+                    "    shell: 'true {0}'\n")):
+            report = self._lint(text)
+            self.assertIn("community.ci",
+                          self.checks(report), text)
+        # A step shell overrides the defaults, and the
+        # default bash -eo pipefail still counts.
+        report = self._lint(self._workflow(
+            jobextra="    defaults:\n      run:\n"
+            "        shell: 'true {0}'\n",
+            stepextra="shell: bash\n        "))
+        self.assertNotIn("community.ci", self.checks(report))
+        report = self._lint(self._workflow())
+        self.assertNotIn("community.ci", self.checks(report))
+
+    def test_plain_shell_drops_errexit_and_pipefail(self):
+        # "bash {0}" drops the -eo pipefail GitHub adds
+        # by default, and sh never had pipefail: a
+        # trailing exit 0 and a pipe into tee mask the
+        # failure again.
+        for text in (
+                self._workflow(
+                    "pytest; exit 0",
+                    stepextra="shell: 'bash {0}'\n        "),
+                self._workflow(
+                    "pytest | tee log.txt",
+                    stepextra="shell: sh\n        "),
+                self._workflow(
+                    "pytest | tee log.txt",
+                    stepextra="shell: 'bash -e {0}'\n        ")):
+            report = self._lint(text)
+            self.assertIn("community.ci",
+                          self.checks(report), text)
+        for text in (
+                self._workflow(
+                    "pytest; exit 0",
+                    stepextra="shell: 'bash -e {0}'\n        "),
+                self._workflow(
+                    "pytest | tee log.txt",
+                    stepextra="shell: 'bash -o pipefail {0}'\n"
+                    "        "),
+                self._workflow("pytest; exit 0"),
+                self._workflow("pytest | tee log.txt")):
+            report = self._lint(text)
+            self.assertNotIn("community.ci",
+                             self.checks(report), text)
+
+    def test_empty_and_block_runs_on(self):
+        # An empty runs-on is rejected like a missing
+        # one; the block label list and group forms are
+        # real runners and were called theatre.
+        for runs_on in ("    runs-on: []\n",
+                        "    runs-on: ''\n",
+                        "    runs-on: {}\n"):
+            text = ("name: CI\non: [push]\njobs:\n  test:\n"
+                    + runs_on
+                    + "    steps:\n      - run: pytest\n")
+            report = self._lint(text)
+            self.assertIn("community.ci",
+                          self.checks(report), text)
+        for runs_on in ("    runs-on:\n"
+                        "      - self-hosted\n"
+                        "      - linux\n",
+                        "    runs-on:\n"
+                        "      group: my-group\n",
+                        "    runs-on: [self-hosted, linux]\n"):
+            text = ("name: CI\non: [push]\njobs:\n  test:\n"
+                    + runs_on
+                    + "    steps:\n      - run: pytest\n")
+            report = self._lint(text)
+            self.assertNotIn("community.ci",
+                             self.checks(report), text)
+
+
 if __name__ == "__main__":
     unittest.main()

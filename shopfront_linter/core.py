@@ -2251,6 +2251,17 @@ def check_community_files(root: Path, report: Report):
                  and path.name.lower() not in ("config.yml", "config.yaml")
                  and _read(path).strip()] \
         if template_dir.is_dir() else []
+    # The single-file form is the same template GitHub
+    # offers from the root, .github/ or docs/: only the
+    # directory form counted, so a repo with
+    # .github/ISSUE_TEMPLATE.md was told it had none.
+    if not templates:
+        templates = [
+            candidate for name in (
+                "ISSUE_TEMPLATE.md", ".github/ISSUE_TEMPLATE.md",
+                "docs/ISSUE_TEMPLATE.md")
+            if (candidate := _first(root, [name])) is not None
+            and _read(candidate).strip()]
     if not templates:
         report.add("community.issue-templates", "info", "No issue templates",
                    "Add bug/feature templates so reports arrive usable.")
@@ -2277,8 +2288,55 @@ def check_community_files(root: Path, report: Report):
                  and _has_jobs(path)] \
         if workflow_dir.is_dir() else []
     if not workflows:
-        report.add("community.ci", "warning", "No GitHub Actions workflow",
-                   "Run the tests in CI so the badge means something.")
+        # The badge check reads GitLab, Azure, CircleCI,
+        # AppVeyor, Buildkite and Woodpecker badges as CI,
+        # but this check only knew GitHub Actions: a repo
+        # whose tests run on any of those (or Travis,
+        # Jenkins, Bitbucket, Drone) was told it had no CI
+        # and to add a workflow beside the config it has.
+        # An empty, comment-only or name-only file runs
+        # nothing, as with a workflow holding only a name.
+        def _runs_something(path):
+            lines = [
+                line.strip() for line in _read(path).splitlines()
+                if line.strip()
+                and not line.strip().startswith(("#", "//"))]
+            return any(
+                not re.match(
+                    r"(?i)(?:name|version|kind|type)\s*[:=]",
+                    line)
+                for line in lines)
+
+        ci_configs = (
+            ".gitlab-ci.yml", ".gitlab-ci.yaml",
+            "azure-pipelines.yml", "azure-pipelines.yaml",
+            ".azure-pipelines.yml", ".azure-pipelines.yaml",
+            ".circleci/config.yml", ".circleci/config.yaml",
+            ".travis.yml", ".travis.yaml",
+            "appveyor.yml", "appveyor.yaml",
+            ".appveyor.yml", ".appveyor.yaml",
+            "bitbucket-pipelines.yml",
+            "bitbucket-pipelines.yaml",
+            "Jenkinsfile", ".buildkite/pipeline.yml",
+            ".buildkite/pipeline.yaml",
+            ".woodpecker.yml", ".woodpecker.yaml",
+            ".drone.yml", ".drone.yaml")
+        workflows = [
+            candidate for name in ci_configs
+            if (candidate := _first(root, [name])) is not None
+            and _runs_something(candidate)]
+        if not workflows:
+            woodpecker_dir = root / ".woodpecker"
+            workflows = [
+                path for path in woodpecker_dir.glob("*")
+                if path.is_file() and _inside(root, path)
+                and path.suffix.lower() in (".yml", ".yaml")
+                and _runs_something(path)] \
+                if woodpecker_dir.is_dir() else []
+    if not workflows:
+        report.add("community.ci", "warning", "No CI workflow found",
+                   "Run the tests in CI (GitHub Actions or another "
+                   "CI service) so the badge means something.")
 
 
 METADATA_KEYS = frozenset({"description", "topics", "homepage", "repo"})

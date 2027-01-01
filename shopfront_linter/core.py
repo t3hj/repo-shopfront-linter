@@ -2026,7 +2026,11 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                 "ci.appveyor.com", "badge.buildkite.com",
                 "ci.codeberg.org", "cloud.drone.io",
                 "badgen.net", "api.travis-ci.com",
-                "api.travis-ci.org"}
+                "api.travis-ci.org",
+                # Cirrus and SourceHut badges read as no
+                # build status, and a wrong-repository one
+                # passed in silence.
+                "api.cirrus-ci.com", "builds.sr.ht"}
     has_ci = False
     for url in badges:
         # The host must be the badge service itself:
@@ -2075,20 +2079,32 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                 r"|codecov/c/(?:github|gitlab|bitbucket)"
                 r"/[\w.-]+/[\w.-]+"
                 r"|coveralls/(?:github|gitlab|bitbucket)"
-                r"/[\w.-]+/[\w.-]+)"),
-            "codecov.io": r"/gh/[\w.-]+/[\w.-]+(?:\.svg|/|$)",
+                r"/[\w.-]+/[\w.-]+"
+                r"|cirrus/github/[\w.-]+/[\w.-]+"
+                r"|github/check-runs/[\w.-]+/[\w.-]+)"),
+            # Codecov's GitLab/Bitbucket spellings (gl/bb)
+            # read as no build status beside gh.
+            "codecov.io": (
+                r"/(?:gh|gl|bb)/[\w.-]+/[\w.-]+"
+                r"(?:\.svg|/|$)"),
+            # CircleCI's Bitbucket spelling (bb) likewise.
             "circleci.com": (
-                r"/(?:gh|pipelines/github)/"
+                r"/(?:gh|bb|pipelines/(?:github|bitbucket))/"
                 r"[\w.-]+/[\w.-]+(?:\.svg|/|$)"),
             "dl.circleci.com": (
-                r"/status-badge/img/gh/"
+                r"/status-badge/img/(?:gh|bb)/"
                 r"[\w.-]+/[\w.-]+(?:\.svg|/|$)"),
             "travis-ci.com": r"/[\w.-]+/[\w.-]+(?:\.svg|/|$)",
             "travis-ci.org": r"/[\w.-]+/[\w.-]+(?:\.svg|/|$)",
             "app.travis-ci.com": r"/[\w.-]+/[\w.-]+(?:\.svg|/|$)",
             "coveralls.io": (
-                r"/(?:repos/)?github/"
+                r"/(?:repos/)?(?:github|gitlab|bitbucket)/"
                 r"[\w.-]+/[\w.-]+(?:\.svg|/|$)"),
+            "api.cirrus-ci.com": (
+                r"/(?:github|gitlab)/[\w.-]+/[\w.-]+"
+                r"(?:\.svg|/|$)"),
+            "builds.sr.ht": (
+                r"/~[\w.-]+/[\w.-]+(?:\.svg|/|$)"),
             "gitlab.com": (
                 # GitLab's own badge URL carries a /-/
                 # segment before badges/; without it the
@@ -2142,7 +2158,8 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                     r"|circleci/build/(?:github|bitbucket)"
                     r"|travis(?:/com)?"
                     r"|codecov/c/(?:github|gitlab|bitbucket)"
-                    r"|coveralls/(?:github|gitlab|bitbucket))"
+                    r"|coveralls/(?:github|gitlab|bitbucket)"
+                    r"|cirrus/github|github/check-runs)"
                     r"/([\w.-]+/[\w.-]+?)"
                     r"(?:\.svg)?(?:[/?#]|$)", path, re.I)
                 # A shields metric badge names its repository
@@ -2161,16 +2178,17 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
             # slash missed the wrong-repository check on
             # the commonest form.
             match = re.match(
-                r"/gh/([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)",
+                r"/(?:gh|gl|bb)/([\w.-]+/[\w.-]+?)"
+                r"(?:\.svg|[/?#]|$)",
                 path, re.I)
         elif host == "circleci.com":
             match = re.match(
-                r"/(?:gh|pipelines/github)/"
+                r"/(?:gh|bb|pipelines/(?:github|bitbucket))/"
                 r"([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)",
                 path, re.I)
         elif host == "dl.circleci.com":
             match = re.match(
-                r"/status-badge/img/gh/"
+                r"/status-badge/img/(?:gh|bb)/"
                 r"([\w.-]+/[\w.-]+?)(?:\.svg|[/?#]|$)",
                 path, re.I)
         elif host in ("travis-ci.com", "travis-ci.org",
@@ -2200,12 +2218,37 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
                 r"(?:\.svg)?(?:[/?#]|$)", path, re.I)
         elif host == "coveralls.io":
             match = re.match(
-                r"/(?:repos/)?github/([\w.-]+/[\w.-]+?)"
+                r"/(?:repos/)?(?:github|gitlab|bitbucket)/"
+                r"([\w.-]+/[\w.-]+?)"
                 r"(?:\.svg|[/?#]|$)", path, re.I)
+        elif host == "api.cirrus-ci.com":
+            match = re.match(
+                r"/(?:github|gitlab)/([\w.-]+/[\w.-]+?)"
+                r"(?:\.svg|[/?#]|$)", path, re.I)
+        elif host == "builds.sr.ht":
+            # The tilde is SourceHut's user marker, not
+            # part of the repository name.
+            match = re.match(
+                r"/~([\w.-]+/[\w.-]+?)"
+                r"(?:\.svg|[/?#]|$)", path, re.I)
+        elif host == "snyk.io":
+            # Not build status, but a badge naming another
+            # repository is the same wrong-repository claim.
+            match = re.match(
+                r"/test/github/([\w.-]+/[\w.-]+?)"
+                r"(?:\.svg|[/?#]|$)", path, re.I)
+        elif host == "deepsource.io":
+            match = re.match(
+                r"/gh/([\w.-]+/[\w.-]+?)"
+                r"(?:\.svg|[/?#]|$)", path, re.I)
+        elif host == "scrutinizer-ci.com":
+            match = re.match(
+                r"/g/([\w.-]+/[\w.-]+?)"
+                r"(?:/badges/|[/?#]|$)", path, re.I)
         if match and repo and match.group(1).lower() != repo.lower():
             report.add("badges.repo", "error",
-                       f"CI badge points at {match.group(1)}, not {repo}",
-                       "Point the badge at this repository's workflow.")
+                       f"Badge points at {match.group(1)}, not {repo}",
+                       "Point the badge at this repository.")
     # A licence badge contains the word "badge" — it satisfied
     # the build-status check on its own. Only a badge that
     # actually reports a build or coverage run counts.

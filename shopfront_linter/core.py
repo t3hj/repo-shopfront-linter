@@ -103,6 +103,31 @@ LICENCE_MARKERS = {
     "CC0 (zero)": "Creative Commons Zero",
     "CDDL (acronym)": "CDDL",
     "CPL": "Common Public License",
+    # More short titles beside the long ones: a LICENSE
+    # carrying only "Apache 2.0", "BSD License",
+    # "MPL 2.0", "GPL License", "CC BY 4.0",
+    # "MIT/X11", "NCSA License", "Microsoft Reciprocal
+    # License", "Academic Free License", "Open
+    # Software License", "Python License 2.0" or the
+    # Lesser/Affero names without GNU read as
+    # unrecognised, and "LGPLv2.1" read as GPL.
+    "Apache-2.0 (short)": "Apache 2.0",
+    "BSD (license)": "BSD License",
+    "MPL-2.0 (spaced)": "MPL 2.0",
+    "GPL (license)": "GPL License",
+    "LGPL (license)": "LGPL License",
+    "AGPL (license)": "AGPL License",
+    "LGPL (v2 short)": "LGPLv2",
+    "CC-BY (spaced)": "CC BY",
+    "CC-BY (id)": "CC-BY",
+    "X11 (mit)": "MIT/X11",
+    "NCSA": "NCSA License",
+    "MS-RL": "Microsoft Reciprocal License",
+    "AFL": "Academic Free License",
+    "OSL": "Open Software License",
+    "PSF (python)": "Python License",
+    "LGPL (no gnu)": "Lesser General Public License",
+    "AGPL (no gnu)": "Affero General Public License",
 }
 
 # A short LICENSE carrying only its SPDX identifier is a
@@ -121,6 +146,11 @@ _SPDX_IDS = {
     "blueoak-1.0.0", "gfdl-1.3", "gfdl-1.2",
     "cc-by-nc-4.0", "cc-by-nd-4.0", "cc-by-nc-sa-4.0",
     "cc-by-nc-nd-4.0", "lgpl-2.0", "mpl-1.1", "x11", "cpl-1.0",
+    # The reciprocal/academic/open-software ids, the
+    # one-clause BSD, Apache 1.1 and PSF 2.0 are the
+    # same statement under ids the set did not carry.
+    "ms-rl", "afl-3.0", "osl-3.0", "ncsa",
+    "bsd-1-clause", "apache-1.1", "psf-2.0",
 }
 
 
@@ -148,6 +178,13 @@ def _licence_recognised(text):
             index = lowered.find(marker, start)
             if index == -1:
                 return False
+            # A marker inside a longer word is that word,
+            # not this licence: "LGPLv2.1" read as GPL
+            # because "GPLv2" sits inside it, and "LGPL
+            # License" read as GPL the same way.
+            if index and lowered[index - 1].isalnum():
+                start = index + len(marker)
+                continue
             # A comma ends the clause too: "Formerly MIT
             # License, now Apache License" negates only
             # the first name.
@@ -223,7 +260,20 @@ def _licence_recognised(text):
     bare = re.sub(r"(?i)^licen[cs]e\s*[:=]\s*", "",
                   text.strip().strip("()")).strip().lower()
     bare = re.sub(r"-(?:only|or-later)$", "", bare)
-    if bare in _SPDX_IDS:
+    # A bare acronym is the same statement: a LICENSE
+    # carrying only "GPL", "LGPL", "MPL", "BSD" or
+    # "SSPL" read as unrecognised beside its versioned
+    # identifier. Whole-file only, family name returned
+    # so the mismatch check reads it as that family.
+    bare_family = {
+        "gpl": "GPL", "lgpl": "LGPL", "agpl": "AGPL",
+        "mpl": "MPL-2.0", "epl": "EPL", "eupl": "EUPL",
+        "sspl": "SSPL", "ofl": "OFL", "upl": "UPL",
+        "bsd": "BSD", "cddl": "CDDL", "cpl": "CPL",
+    }.get(bare)
+    if bare_family:
+        names.append(bare_family)
+    elif bare in _SPDX_IDS:
         names.append("SPDX " + bare)
     else:
         # The bare expression is the same statement:
@@ -2129,11 +2179,13 @@ def check_licence(root: Path, report: Report, today: date,
             "MS-PL": {"ms-pl"}, "OFL": {"ofl-1.1"},
             "UPL": {"upl-1.0"}, "MIT-0": {"mit-0"},
             "PostgreSQL": {"postgresql"},
-            "PSF": {"python-2.0"},
+            "PSF": {"python-2.0", "psf-2.0"},
             "Artistic": {"artistic-2.0"},
             "CDDL": {"cddl-1.0"}, "EUPL": {"eupl-1.2"},
             "0BSD": {"0bsd"}, "X11": {"x11"},
             "CPL": {"cpl-1.0"},
+            "NCSA": {"ncsa"}, "MS-RL": {"ms-rl"},
+            "AFL": {"afl-3.0"}, "OSL": {"osl-3.0"},
         }
         known = set()
         for name in recognised:

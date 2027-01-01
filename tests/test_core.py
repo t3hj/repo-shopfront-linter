@@ -4605,6 +4605,21 @@ class TestReadmeEncryptedBlockSecrets(unittest.TestCase):
             self.assertIn("metadata.project-files",
                           self.checks(report))
 
+    def test_png_size_does_not_read_the_whole_file(self):
+        # The header check held a huge preview whole in
+        # memory to look at 33 bytes.
+        from unittest import mock
+
+        from shopfront_linter.core import _png_size
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "preview.png"
+            path.write_bytes(png_bytes(1280, 640))
+            with mock.patch.object(
+                    Path, "read_bytes",
+                    side_effect=AssertionError("whole read")):
+                self.assertEqual(_png_size(path), (1280, 640))
+
 
 if __name__ == "__main__":
     unittest.main()

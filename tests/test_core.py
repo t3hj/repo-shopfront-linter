@@ -4105,5 +4105,64 @@ class TestRound77Shopfront(unittest.TestCase):
                         today=TODAY)), holder)
 
 
+class TestFlowJobsAndLoopBodies(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def _lint(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / ".github/workflows/ci.yml").write_text(text)
+            return lint(root, metadata=GOOD_META, today=TODAY)
+
+    def test_flow_spellings_of_a_real_job_count(self):
+        for text in (
+                "name: CI\non: [push]\njobs: {test: "
+                "{runs-on: ubuntu-latest, steps: "
+                "[{run: pytest}]}}\n",
+                "name: CI\non: [push]\njobs:\n  test: "
+                "{runs-on: ubuntu-latest, steps: "
+                "[{run: pytest}]}\n",
+                "name: CI\non: [push]\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps: [{run: pytest}]\n",
+                "name: CI\non: [push]\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - {run: pytest}\n"):
+            self.assertNotIn(
+                "community.ci",
+                self.checks(self._lint(text)), text)
+
+    def test_flow_theatre_still_does_not_count(self):
+        for text in (
+                "name: CI\non: [push]\njobs: {test: "
+                "{runs-on: ubuntu-latest, steps: "
+                "[{run: 'true'}]}}\n",
+                "name: CI\non: [push]\njobs: {test: "
+                "{steps: [{run: pytest}]}}\n",
+                "name: CI\non: [push]\njobs: {test: "
+                "{if: false, runs-on: ubuntu-latest, "
+                "steps: [{run: pytest}]}}\n"):
+            self.assertIn(
+                "community.ci",
+                self.checks(self._lint(text)), text)
+
+    def test_loop_condition_body_cannot_fail(self):
+        base = ("name: CI\non: [push]\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: %s\n")
+        for script in ("until pytest; do break; done",
+                       "while pytest; do echo ok; done",
+                       "for i in 1; do echo ok; done"):
+            self.assertIn(
+                "community.ci",
+                self.checks(self._lint(base % script)),
+                script)
+        self.assertNotIn(
+            "community.ci",
+            self.checks(self._lint(
+                base % "while true; do pytest; break; done")))
+
+
 if __name__ == "__main__":
     unittest.main()

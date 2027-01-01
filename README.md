@@ -78,7 +78,7 @@ drift, not a quality grade.
 | Links | Local README links and images (inline, reference-style and HTML) point at files that exist |
 | Placeholders | `TODO`, `TBD`, `lorem ipsum`, unfilled template text |
 | Licence | File present, standard licence text GitHub can detect, copyright year |
-| Metadata | Description length, 3–8 lowercase-hyphen topics, https homepage |
+| Metadata | Description length, 3–8 lowercase-hyphen topics, https homepage, project files that parse |
 | Badges | CI badge points at this repository, not another one |
 | Social preview | `docs/social-preview.png` present at 1280×640 |
 | Stale claims | Old years with no current year, version in README vs project version |

@@ -464,11 +464,11 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp)
             report = lint(root, metadata=GOOD_META, today=TODAY)
-            self.assertEqual(report.checks_run, 29)
+            self.assertEqual(report.checks_run, 30)
             disabled = lint(root, metadata=GOOD_META, today=TODAY,
                             disabled=["licence.exists",
                                       "social-preview.size"])
-            self.assertEqual(disabled.checks_run, 27)
+            self.assertEqual(disabled.checks_run, 28)
 
     def test_bogus_ihdr_fields_are_not_a_preview(self):
         with tempfile.TemporaryDirectory() as tmp:

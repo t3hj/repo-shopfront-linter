@@ -29,6 +29,7 @@ KNOWN_CHECKS = frozenset({
     "licence.year", "licence.holder",
     "licence.mismatch",
     "metadata.description", "metadata.topics",
+    "metadata.project-files",
     "metadata.homepage", "stale.version-mismatch", "badges.repo",
     "badges.ci", "social-preview.exists", "social-preview.size",
     "social-preview.uploaded", "community.contributing",
@@ -556,10 +557,35 @@ def _image_size(path: Path):
 
 
 def _project_metadata(root: Path):
-    """Description/version/homepage from pyproject.toml or package.json."""
+    """(metadata, problems) from pyproject.toml / package.json.
+
+    A project file that cannot be parsed was silently
+    treated as no metadata: the description, version and
+    licence checks that read it simply did not run, and a
+    repository with a broken package.json scored exactly
+    like a sound one. The caller reports the problem.
+    """
     meta = {}
-    pyproject = _read(root / "pyproject.toml") \
-        if _inside(root, root / "pyproject.toml") else ""
+    problems = []
+    pyproject_path = root / "pyproject.toml"
+    if pyproject_path.exists() or pyproject_path.is_symlink():
+        if not pyproject_path.is_file() \
+                or not _inside(root, pyproject_path):
+            problems.append("pyproject.toml")
+        else:
+            try:
+                import tomllib
+            except ImportError:  # Python 3.10
+                tomllib = None
+            if tomllib is not None:
+                try:
+                    tomllib.loads(
+                        pyproject_path.read_text(
+                            encoding="utf-8"))
+                except (OSError, ValueError):
+                    problems.append("pyproject.toml")
+    pyproject = _read(pyproject_path) \
+        if _inside(root, pyproject_path) else ""
     # Section-aware: a version under [tool.other] or a
     # description under [build-system] is not the project's,
     # and reading it invented a version mismatch against the
@@ -599,6 +625,10 @@ def _project_metadata(root: Path):
             meta.setdefault("licence",
                             match.group(1) or match.group(2))
     package = root / "package.json"
+    if (package.exists() or package.is_symlink()) and (
+            not package.is_file()
+            or not _inside(root, package)):
+        problems.append("package.json")
     if package.is_file() and _inside(root, package):
         def _no_duplicates(pairs):
             obj = {}
@@ -616,20 +646,23 @@ def _project_metadata(root: Path):
                 _read(package), object_pairs_hook=_no_duplicates,
                 parse_constant=_no_constants)
         except ValueError:
-            # Unreadable metadata is no metadata. Duplicate
-            # version keys kept the last copy and invented a
-            # README mismatch from it.
+            # Duplicate version keys kept the last copy and
+            # invented a README mismatch from it; the file
+            # is reported unreadable instead of read as
+            # no metadata at all.
+            problems.append("package.json")
             data = {}
         if not isinstance(data, dict):
             # A package.json holding a list or a string
             # crashed the whole lint on data.get.
+            problems.append("package.json")
             data = {}
         for key in ("description", "version", "homepage"):
             if isinstance(data.get(key), str):
                 meta.setdefault(key, data[key])
         if isinstance(data.get("license"), str):
             meta.setdefault("licence", data["license"])
-    return meta
+    return meta, problems
 
 
 def _visible(text: str) -> str:
@@ -1509,7 +1542,7 @@ def check_licence(root: Path, report: Report, today: date):
     # A declared licence that disagrees with the LICENSE
     # file (pyproject says Apache-2.0, the file is MIT)
     # leaves reusers guessing which terms apply.
-    declared = _project_metadata(root).get("licence", "")
+    declared = _project_metadata(root)[0].get("licence", "")
     declared_id = re.sub(
         r"-(?:only|or-later)$", "",
         declared.strip().lower())
@@ -1598,12 +1631,18 @@ def check_licence(root: Path, report: Report, today: date):
 
 
 def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str):
-    project = _project_metadata(root)
+    project, project_problems = _project_metadata(root)
     description = _visible(
         metadata.get("description")
         or project.get("description") or "")
     report.ran("metadata.description", "metadata.topics",
-               "metadata.homepage")
+               "metadata.homepage", "metadata.project-files")
+    for name in project_problems:
+        report.add("metadata.project-files", "warning",
+                   f"{name} could not be read, so the "
+                   "description, version and licence checks "
+                   "that read it did not run",
+                   f"Fix {name} so it parses.")
     if not description or not any(
             char.isalnum() for char in description):
         # Twenty-five emoji or punctuation marks passed the

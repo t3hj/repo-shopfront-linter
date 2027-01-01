@@ -999,6 +999,22 @@ class TestHomepageCredentialsRound35(unittest.TestCase):
                     "metadata.homepage",
                     [f.check for f in report.findings], host)
 
+class TestCamelCredentialNames(unittest.TestCase):
+    def test_camel_and_header_credential_names_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            for key in ("privateToken", "apiSecret",
+                        "dbPassword", "encryptionPassword",
+                        "authorization", "cookie", "mfa",
+                        "x-auth-token"):
+                meta = dict(GOOD_META,
+                            homepage=f"https://proj.dev/?{key}=x")
+                report = lint(root, metadata=meta, today=TODAY)
+                self.assertIn(
+                    "metadata.homepage",
+                    [f.check for f in report.findings], key)
+
+
 class TestLocalLinkFormsRound35(unittest.TestCase):
     def test_unquoted_srcset_poster_and_nested_links_checked(self):
         for link in ("<a href=docs/missing.md>x</a>",

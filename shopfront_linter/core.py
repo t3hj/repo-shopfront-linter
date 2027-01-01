@@ -893,7 +893,17 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                 r"(?:token|secret|api[_-]?key|passwd|password)"
                 r"(?:\d+|[_-][a-z0-9_-]+)|"
                 r"[a-z0-9_-]*_(?:secret|token|password)"
-                r"(?:_[a-z0-9]+)*|x-api-key)=",
+                r"(?:_[a-z0-9]+)*|x-api-key|"
+                # Camel-case and header names: ?privateToken=,
+                # ?apiSecret=, ?dbPassword=, ?authorization=,
+                # ?cookie=, ?mfa= and ?x-auth-token= published
+                # in the sidebar unflagged.
+                r"private[_-]?token|api[_-]?secret|"
+                r"encryption[_-]?password|authorization|"
+                r"cookie|mfa|x[_-]?auth[_-]?token)=",
+                credential_text) or re.search(
+                r"[?&#;/][a-z][a-z0-9]*"
+                r"(?:Password|Secret|Token)=",
                 credential_text):
             # A credential in the query is published in the
             # sidebar exactly like user:password@.

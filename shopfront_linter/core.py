@@ -3692,15 +3692,22 @@ def check_community_files(root: Path, report: Report):
                 break
             if job_indent is None:
                 job_indent = indent
-            if indent == job_indent and re.match(
-                    r"\s*[\w-]+\s*:", line):
+            job_line = re.match(r"\s*([\w-]+)\s*:", line)
+            if indent == job_indent and job_line:
                 jobs.append({"off": False, "steps": False,
                              "uses": None, "runs_on": False,
                              "coe": False, "step_list": [],
                              "matrix_empty": False,
                              "strategy_indent": None,
                              "matrix_indent": None,
-                             "matrix_key_indent": None})
+                             "matrix_key_indent": None,
+                             "id": job_line.group(1),
+                             "needs": [], "needs_block": False,
+                             "matrix_dims": {},
+                             "matrix_excludes": [],
+                             "matrix_include": False,
+                             "matrix_dim": None,
+                             "exclude_indent": None})
                 key_indent = None
                 step_indent = None
                 in_steps = False
@@ -3726,6 +3733,14 @@ def check_community_files(root: Path, report: Report):
                 if indent <= job["matrix_key_indent"]:
                     job["matrix_empty"] = True
                 job["matrix_key_indent"] = None
+            if job["needs_block"] and indent > key_indent:
+                needed = re.match(
+                    r"\s*-\s*([\w-]+)\s*(?:#.*)?$", line)
+                if needed:
+                    job["needs"].append(needed.group(1))
+                    continue
+            if indent == key_indent:
+                job["needs_block"] = False
             if indent == key_indent and re.match(
                     r"\s*strategy\s*:", line):
                 job["strategy_indent"] = indent
@@ -3742,17 +3757,102 @@ def check_community_files(root: Path, report: Report):
                         job["matrix_empty"] = True
                 elif job["matrix_indent"] is not None \
                         and indent > job["matrix_indent"]:
-                    dimension = re.match(
-                        r"\s*([\w-]+)\s*:\s*(.*)$", line)
-                    if dimension and \
-                            dimension.group(1) != "exclude":
-                        if re.fullmatch(
-                                r"\[\s*\]\s*(?:#.*)?",
-                                dimension.group(2)):
-                            job["matrix_empty"] = True
-                        elif not dimension.group(2).strip():
-                            job["matrix_key_indent"] = \
-                                indent
+                    # A matrix whose exclude list removes
+                    # every combination spawns no job, like
+                    # the empty dimension: read the values
+                    # and the excludes to tell. An include
+                    # list can add combinations back, so it
+                    # keeps the benefit of the doubt.
+                    def _value(raw):
+                        return raw.strip().strip("\"'").split(
+                            " #")[0].strip()
+                    if job["exclude_indent"] is not None \
+                            and indent > \
+                            job["exclude_indent"]:
+                        entry = re.match(
+                            r"\s*-\s*([\w-]+)\s*:\s*(.+)$",
+                            line)
+                        pair = re.match(
+                            r"\s*([\w-]+)\s*:\s*(.+)$",
+                            line)
+                        if entry:
+                            job["matrix_excludes"].append(
+                                {entry.group(1):
+                                 _value(entry.group(2))})
+                        elif pair and \
+                                job["matrix_excludes"]:
+                            job["matrix_excludes"][-1][
+                                pair.group(1)] = _value(
+                                    pair.group(2))
+                    elif job["matrix_dim"] is not None \
+                            and indent > \
+                            job["matrix_dim"][1]:
+                        item = re.match(
+                            r"\s*-\s*(.+?)\s*$", line)
+                        if item:
+                            job["matrix_dims"].setdefault(
+                                job["matrix_dim"][0],
+                                []).append(
+                                    _value(item.group(1)))
+                    else:
+                        job["exclude_indent"] = None
+                        job["matrix_dim"] = None
+                        dimension = re.match(
+                            r"\s*([\w-]+)\s*:\s*(.*)$",
+                            line)
+                        if dimension:
+                            name = dimension.group(1)
+                            rest = dimension.group(2)
+                            if name == "include":
+                                job["matrix_include"] = True
+                                if re.fullmatch(
+                                        r"\[\s*\]\s*"
+                                        r"(?:#.*)?", rest):
+                                    job["matrix_empty"] = \
+                                        True
+                                elif not rest.strip():
+                                    job["matrix_key_indent"] \
+                                        = indent
+                            elif name == "exclude":
+                                flow = re.findall(
+                                    r"\{([^}]*)\}", rest)
+                                for body in flow:
+                                    job["matrix_excludes"] \
+                                        .append({
+                                            k.strip():
+                                            _value(v)
+                                            for k, v in (
+                                                part.split(
+                                                    ":", 1)
+                                                for part in
+                                                body.split(",")
+                                                if ":" in part)})
+                                if not rest.strip():
+                                    job["exclude_indent"] \
+                                        = indent
+                            elif re.fullmatch(
+                                    r"\[\s*\]\s*(?:#.*)?",
+                                    rest):
+                                job["matrix_empty"] = True
+                            elif not rest.strip():
+                                job["matrix_key_indent"] \
+                                    = indent
+                                job["matrix_dim"] = (
+                                    name, indent)
+                                job["matrix_dims"] \
+                                    .setdefault(name, [])
+                            else:
+                                flow = re.match(
+                                    r"\[(.*)\]\s*"
+                                    r"(?:#.*)?$", rest)
+                                if flow:
+                                    job["matrix_dims"][
+                                        name] = [
+                                        _value(item)
+                                        for item in
+                                        flow.group(1)
+                                        .split(",")
+                                        if item.strip()]
             if indent == key_indent:
                 in_steps = False
                 if job["steps"] == "pending" and \
@@ -3802,6 +3902,20 @@ def check_community_files(root: Path, report: Report):
                 if uses:
                     job["uses"] = uses.group(1).strip(
                         "\"'")
+                needs = re.match(
+                    r"\s*needs\s*:\s*(.*?)\s*$", line)
+                if needs:
+                    value = needs.group(1)
+                    if not value:
+                        job["needs_block"] = True
+                    elif value.startswith("["):
+                        job["needs"].extend(
+                            item.strip().strip("\"'")
+                            for item in value.strip("[]")
+                            .split(",") if item.strip())
+                    else:
+                        job["needs"].append(
+                            value.strip("\"'"))
                 continue
             if indent > key_indent and in_steps:
                 item = re.match(r"\s*-\s+(.*)$", line)
@@ -3834,9 +3948,27 @@ def check_community_files(root: Path, report: Report):
             return _script_can_fail(
                 "\n".join(step["run"]), root)
 
+        def _matrix_excluded(job):
+            dims = {name: values for name, values
+                    in job["matrix_dims"].items() if values}
+            if not dims or not job["matrix_excludes"] \
+                    or job["matrix_include"]:
+                return False
+            import itertools
+            names = sorted(dims)
+            combos = [dict(zip(names, values))
+                      for values in itertools.product(
+                          *(dims[name] for name in names))]
+            return bool(combos) and all(
+                any(all(combo.get(key) == value
+                        for key, value in exclude.items())
+                    for exclude in job["matrix_excludes"])
+                for combo in combos)
+
         def _runnable(job):
             if job["off"] or job["coe"] \
-                    or job["matrix_empty"]:
+                    or job["matrix_empty"] \
+                    or _matrix_excluded(job):
                 return False
             if job["steps"] is True:
                 # No runs-on is rejected by GitHub; a
@@ -3856,6 +3988,33 @@ def check_community_files(root: Path, report: Report):
                 return target.is_file() \
                     and _inside(root, target)
             return True
+        # A needs naming no job in the workflow (or a
+        # needs cycle) is rejected by GitHub outright:
+        # the whole file runs nothing, however real the
+        # steps under it look, and it counted as CI.
+        job_ids = {job["id"] for job in jobs}
+        if any(needed not in job_ids
+               for job in jobs for needed in job["needs"]):
+            return False
+        needs_by_id = {job["id"]: job["needs"]
+                       for job in jobs}
+        visiting, visited = set(), set()
+
+        def _cyclic(job_id):
+            if job_id in visited:
+                return False
+            if job_id in visiting:
+                return True
+            visiting.add(job_id)
+            cyclic = any(_cyclic(needed)
+                         for needed in
+                         needs_by_id.get(job_id, []))
+            visiting.discard(job_id)
+            visited.add(job_id)
+            return cyclic
+
+        if any(_cyclic(job_id) for job_id in job_ids):
+            return False
         return bool(jobs) and any(
             _runnable(job) for job in jobs)
 

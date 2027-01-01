@@ -77,6 +77,31 @@ PLACEHOLDER_PATTERNS = [
     (r"\[your[^\]]*\]", "Unfilled [Your ...] placeholder"),
     (r"\binsert\b[^.\n]{0,40}\bhere\b",
      "'Insert ... here' placeholder"),
+    # The other template spellings: ${NAME}, %NAME%,
+    # __NAME__, your_name, your-username in a URL,
+    # OWNER/REPO, example.org and fill-in prose all
+    # shipped unflagged beside {{...}}.
+    (r"\$\{[A-Za-z_][A-Za-z0-9_]*\}",
+     "Unfilled ${...} template placeholder"),
+    (r"(?-i:%[A-Z][A-Z0-9_]{2,}%)",
+     "Unfilled %NAME% template placeholder"),
+    (r"(?-i:__[A-Z][A-Z0-9_]*__)",
+     "Unfilled __NAME__ template placeholder"),
+    (r"\byour[_-](?:name|username|org|repo|project|site|"
+     r"email|domain)\b", "Unfilled your-... placeholder"),
+    (r"\byour name here\b", "'Your name here' placeholder"),
+    (r"example\.(?:org|net)\b",
+     "example.org/net placeholder link"),
+    (r"(?-i:\bOWNER/REPO\b)", "OWNER/REPO placeholder"),
+    (r"<insert\b[^>]*>", "Unfilled <insert ...> placeholder"),
+    (r"\bfill in\b", "'Fill in' placeholder prose"),
+    (r"\breplace this\b", "'Replace this' placeholder prose"),
+    (r"\badd your\b[^.\n]{0,40}\bhere\b",
+     "'Add your ... here' placeholder"),
+    (r"\b(?:placeholder|sample|dummy) (?:text|content)\b",
+     "Placeholder/sample text left in the README"),
+    (r"\bwork in progress\b", "'Work in progress' claim"),
+    (r"(?-i:\bWIP\b)", "WIP claim left in the README"),
 ]
 
 

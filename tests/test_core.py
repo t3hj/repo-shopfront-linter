@@ -1338,5 +1338,27 @@ class TestHomepageCredentialNamesAndPaths(unittest.TestCase):
                           [f.check for f in report.findings])
 
 
+class TestMorePlaceholders(unittest.TestCase):
+    def test_template_spellings_flagged(self):
+        for text in ("${PROJECT_NAME}", "%PROJECT_NAME%",
+                     "__PROJECT_NAME__", "your_name",
+                     "your name here", "Fill in the blanks",
+                     "Replace this text",
+                     "Add your description here",
+                     "Placeholder text", "Sample text goes here",
+                     "jane@example.org",
+                     "github.com/your-username/your-repo",
+                     "OWNER/REPO", "<insert name>",
+                     "Work in progress"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + text + "\n")
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn(
+                    "readme.placeholder",
+                    [f.check for f in report.findings], text)
+
+
 if __name__ == "__main__":
     unittest.main()

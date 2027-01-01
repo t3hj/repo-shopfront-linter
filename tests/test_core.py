@@ -1055,6 +1055,30 @@ class TestLocalLinkFormsRound35(unittest.TestCase):
                     "readme.local-links",
                     [f.check for f in report.findings], link)
 
+class TestEmbeddedLinksAndAlt(unittest.TestCase):
+    def test_embedded_targets_and_unquoted_alt(self):
+        for link in ('<iframe src="docs/missing.html"></iframe>',
+                     '<audio src="docs/missing.mp3"></audio>',
+                     '<form action="docs/missing.html"></form>',
+                     '<embed src=docs/missing.html>'):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + link + "\n")
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn(
+                    "readme.local-links",
+                    [f.check for f in report.findings], link)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(
+                tmp, readme=GOOD_README
+                + "\n<img alt=logo src=docs/guide.md>\nFIXME later\n")
+            report = lint(root, metadata=GOOD_META, today=TODAY)
+            checks = [f.check for f in report.findings]
+            self.assertNotIn("readme.image-alt", checks)
+            self.assertIn("readme.placeholder", checks)
+
+
 class TestLicenceYearFormsRound35(unittest.TestCase):
     def test_symbol_copyright_years_count(self):
         for licence in ("MIT License\n\n© 2019 Acme\n",

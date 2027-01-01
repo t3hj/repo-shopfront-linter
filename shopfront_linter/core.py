@@ -44,6 +44,7 @@ LICENCE_MARKERS = {
 
 PLACEHOLDER_PATTERNS = [
     (r"\bTODO\b", "TODO left in the README"),
+    (r"\bFIXME\b", "FIXME left in the README"),
     (r"\bTBD\b", "TBD left in the README"),
     (r"lorem ipsum", "Lorem ipsum placeholder text"),
     (r"coming soon", "'Coming soon' claim — check it is still true"),
@@ -570,10 +571,15 @@ def check_readme(root: Path, report: Report, today: date):
     html_images = re.findall(r"<img\b[^>]*>", prose, re.I)
     html_alts = []
     for tag in html_images:
-        match = re.search(r"""\balt\s*=\s*(?:"([^"]*)"|'([^']*)')""",
-                          tag, re.I)
+        # An unquoted alt=logo is alt text a screen reader
+        # reads; only the quoted forms counted, so it
+        # flagged as empty.
+        match = re.search(
+            r"""\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""",
+            tag, re.I)
         html_alts.append(
-            (match.group(1) or match.group(2) or "") if match else "")
+            (match.group(1) or match.group(2)
+             or match.group(3) or "") if match else "")
     if any(not alt.strip() for alt in alts + html_alts):
         report.add("readme.image-alt", "info", "Image with empty alt text",
                    "Describe the image in the ![...] text.")
@@ -641,14 +647,20 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     targets += re.findall(r"^\s{0,3}\[(?!\^)[^\]]+\]:\s*<([^>]+)>",
                           text, re.M)
     targets += re.findall(r"^\s{0,3}\[(?!\^)[^\]]+\]:\s*(\S+)", text, re.M)
-    targets += re.findall(r"""<(?:a|img)\b[^>]*\b(?:href|src)=["']([^"']+)["']""",
-                          text, re.I)
+    # Embedded content loads a local file exactly like an
+    # image: a broken iframe/audio/form target passed.
+    targets += re.findall(
+        r"""<(?:a|img|iframe|embed|audio|video|source|track|"""
+        r"""input|form|link|script)\b[^>]*"""
+        r"""\b(?:href|src|poster|action)=["']([^"']+)["']""",
+        text, re.I)
     # An unquoted href/src, a srcset candidate and a video
     # poster load the same local file a quoted src does;
     # each broken one passed as no link at all.
     targets += re.findall(
-        r"<(?:a|img|source|video|link|script)\b[^>]*"
-        r"\b(?:href|src|poster)=(?!['\"])([^\s>]+)",
+        r"<(?:a|img|iframe|embed|audio|video|source|track|"
+        r"input|form|link|script)\b[^>]*"
+        r"\b(?:href|src|poster|action)=(?!['\"])([^\s>]+)",
         text, re.I)
     targets += re.findall(
         r"""<(?:img|source|video)\b[^>]*\bposter=["']([^"']+)["']""",

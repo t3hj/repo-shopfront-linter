@@ -976,6 +976,29 @@ class TestBadgeHostsRound33(unittest.TestCase):
         self.assertNotIn("badges.repo",
                          [f.check for f in report.findings])
 
+class TestHomepageCredentialsRound35(unittest.TestCase):
+    def test_more_credential_names_and_reserved_hosts_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            for key in ("sessionkey", "masterkey", "totp",
+                        "passphrase", "recovery_code",
+                        "x_api_key", "passwd2", "token_value",
+                        "sessionToken"):
+                meta = dict(GOOD_META,
+                            homepage=f"https://proj.dev/?{key}=x")
+                report = lint(root, metadata=meta, today=TODAY)
+                self.assertIn(
+                    "metadata.homepage",
+                    [f.check for f in report.findings], key)
+            for host in ("foo.test", "foo.invalid",
+                         "foo.example", "home.arpa"):
+                meta = dict(GOOD_META,
+                            homepage=f"https://{host}/x")
+                report = lint(root, metadata=meta, today=TODAY)
+                self.assertIn(
+                    "metadata.homepage",
+                    [f.check for f in report.findings], host)
+
 
 if __name__ == "__main__":
     unittest.main()

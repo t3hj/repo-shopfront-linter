@@ -856,7 +856,17 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                 r"auth[_-]?code|otp[_-]?code|login[_-]?code|"
                 r"one[_-]?time[_-]?code|mfa[_-]?code|2fa|"
                 r"code[_-]?verifier|client[_-]?assertion|"
-                r"(?:token|secret|api[_-]?key)\d+|"
+                # The unseparated and suffixed spellings of
+                # the same names: ?sessionkey=, ?masterkey=,
+                # ?totp=, ?passphrase=, ?recovery_code=,
+                # ?x_api_key=, ?passwd2=, ?token_value= and
+                # ?sessionToken= published unflagged.
+                r"session[_-]?(?:key|token)|master[_-]?key|"
+                r"encryption[_-]?key|auth[_-]?key|totp|"
+                r"passphrase|passcode|recovery[_-]?code|"
+                r"backup[_-]?code|x[_-]?api[_-]?key|"
+                r"(?:token|secret|api[_-]?key|passwd|password)"
+                r"(?:\d+|[_-][a-z0-9_-]+)|"
                 r"[a-z0-9_-]*_(?:secret|token|password)"
                 r"(?:_[a-z0-9]+)*|x-api-key)=",
                 credential_text):
@@ -886,7 +896,13 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                 or host.startswith("127.") \
                 or host.endswith((".example.com", ".example.org",
                                   ".example.net", ".localhost",
-                                  ".local", ".internal")) \
+                                  ".local", ".internal",
+                                  # Reserved TLDs resolve for
+                                  # nobody: .test, .invalid and
+                                  # .example are documentation
+                                  # names, .arpa is infrastructure.
+                                  ".test", ".invalid", ".example",
+                                  ".arpa")) \
                 or host == "::1" or "." not in host \
                 or _is_private_ip(host):
             report.add("metadata.homepage", "warning",

@@ -1725,5 +1725,34 @@ class TestReadmeConnectionStrings(unittest.TestCase):
                 "https://discord.com/api/v10/channels/123"):
             self.assertIsNone(_unsafe_link_reason(url), url)
 
+    def test_more_tunnels_and_credential_files_flagged(self):
+        # ngrok's other domains, Cloudflare/localhost.run
+        # and friends are the same borrowed hostname, and a
+        # linked tfstate/.terraformrc/.gnupg/secrets file
+        # publishes credentials like a linked .env did.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in (
+                "https://abc.ngrok.app/", "https://abc.ngrok.dev/",
+                "https://abc.cfargotunnel.com/",
+                "https://abc.localhost.run/", "https://abc.lhr.life/",
+                "https://abc.localxpose.io/",
+                "https://abc.tunnelmole.net/",
+                "https://abc.telebit.io/", "https://abc.portmap.io/",
+                "https://example.org/terraform.tfstate",
+                "https://example.org/terraform.tfstate.backup",
+                "https://example.org/.terraformrc",
+                "https://example.org/.dockercfg",
+                "https://example.org/.gnupg/private-keys-v1.d/key",
+                "https://example.org/.azure/accessTokens.json",
+                "https://example.org/.config/gcloud/credentials.db",
+                "https://example.org/secrets.yml",
+                "https://example.org/ansible-vault.yml"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in ("https://ngrok.com/",
+                    "https://example.org/secrets.yml.example",
+                    "https://example.org/id_ed25519.pub",
+                    "https://example.org/.env.example"):
+            self.assertIsNone(_unsafe_link_reason(url), url)
+
 if __name__ == "__main__":
     unittest.main()

@@ -931,7 +931,19 @@ def _unsafe_link_reason(target: str):
                               ".devtunnels.ms", ".zrok.io",
                               ".pinggy.link", ".bore.pub",
                               ".expose.sh",
-                              ".beeceptor.com")):
+                              ".beeceptor.com",
+                              # ngrok's other domains, a
+                              # Cloudflare tunnel hostname and
+                              # the localhost.run/localxpose/
+                              # tunnelmole/telebit/portmap
+                              # tunnels are the same borrowed
+                              # hostname pointing at a laptop.
+                              ".ngrok.app", ".ngrok.dev",
+                              ".cfargotunnel.com",
+                              ".localhost.run", ".lhr.life",
+                              ".localxpose.io", ".loclx.io",
+                              ".tunnelmole.net", ".telebit.io",
+                              ".portmap.io", ".tunnelto.dev")):
         # Teams and Telegram webhook/bot URLs are posting
         # credentials in path form, like Slack/Discord.
         return "embedded credentials"
@@ -1017,7 +1029,20 @@ def _unsafe_link_reason(target: str):
             r"\.kube/config|\.docker/config\.json|"
             r"wp-config\.php\.(?:bak|backup|old|save|swp|orig)|"
             r"(?:backup|dump|database|db)[^/]*"
-            r"\.(?:sql|sqlite3?|dump)(?:\.gz)?)"
+            r"\.(?:sql|sqlite3?|dump)(?:\.gz)?|"
+            # A Terraform state file holds secrets in
+            # plaintext, a .terraformrc/.dockercfg holds
+            # registry credentials, and .gnupg/.azure/
+            # gcloud credential stores and a secrets/vault
+            # file publish the same way. The .example
+            # template forms stay clean: the end anchor
+            # below does not match them.
+            r"terraform\.tfstate(?:\.backup)?|"
+            r"\.terraformrc|\.dockercfg|"
+            r"\.gnupg/[^?#]+|\.azure/[^/]+\.json|"
+            r"credentials\.db|"
+            r"(?:ansible-vault|secrets?|vault)"
+            r"\.(?:yml|yaml|json))"
             r"(?:$|[?#])", unquote(parts.path)):
         return "embedded credentials"
     # Wildcard-DNS loopback resolves to the reader's own

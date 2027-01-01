@@ -137,6 +137,21 @@ def _licence_recognised(text):
     bare = re.sub(r"-(?:only|or-later)$", "", bare)
     if bare in _SPDX_IDS:
         names.append("SPDX " + bare)
+    else:
+        # The bare expression is the same statement:
+        # a LICENSE carrying only "MIT OR Apache-2.0"
+        # (or "License: MIT OR Apache-2.0") read as
+        # unrecognised beside its SPDX-prefixed twin.
+        # Whole-file only, every token an identifier or
+        # an operator, so prose stays prose.
+        tokens = [re.sub(r"-(?:only|or-later)$", "",
+                         token.strip("()"))
+                  for token in bare.split()]
+        ids = [token for token in tokens
+               if token not in ("or", "and", "with")]
+        if len(ids) > 1 and all(
+                token in _SPDX_IDS for token in ids):
+            names.extend("SPDX " + token for token in ids)
     return names
 
 PLACEHOLDER_PATTERNS = [

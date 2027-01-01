@@ -1567,6 +1567,9 @@ class TestSpdxSuffixLicences(unittest.TestCase):
                 "SPDX-License-Identifier: (MIT OR Apache-2.0)\n",
                 "MIT\n",
                 "License: Apache-2.0\n",
+                "MIT OR Apache-2.0\n",
+                "License: MIT OR Apache-2.0\n",
+                "(MIT OR Apache-2.0)\n",
                 "GPL-3.0-only\n"):
             with tempfile.TemporaryDirectory() as tmp:
                 root = make_repo(tmp, licence=licence)

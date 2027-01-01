@@ -904,6 +904,10 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
         # the prefix test and linked nowhere. Never quote a
         # credential back into the report.
         shown = re.sub(r"(://)[^/@\s]+@", r"\1[redacted]@", homepage)
+        # The query/fragment can carry the credential too:
+        # an http homepage with ?token=... quoted it whole
+        # into the report that was warning about the URL.
+        shown = re.sub(r"([?#]).*", r"\1[redacted]", shown)
         report.add("metadata.homepage", "warning",
                    f"Homepage is not an https URL: {shown}",
                    "Use the https address.")
@@ -1012,13 +1016,26 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                 r"application[_-]?key|licen[cs]e[_-]?key|"
                 r"activation[_-]?key|deploy[_-]?key|"
                 r"ssh[_-]?key|server[_-]?key|webhook|"
-                r"webhook[_-]?url|magic[_-]?link)=",
+                r"webhook[_-]?url|magic[_-]?link|"
+                # Product/serial/subscription keys, access/
+                # door/alarm/unlock/reset/invite codes, a
+                # seed phrase and client-key-data publish
+                # the same credential in the sidebar.
+                r"product[_-]?key|serial[_-]?key|"
+                r"subscription[_-]?key|registration[_-]?key|"
+                r"access[_-]?code|door[_-]?code|alarm[_-]?code|"
+                r"unlock[_-]?code|reset[_-]?code|"
+                r"confirmation[_-]?code|activation[_-]?code|"
+                r"invite[_-]?code|seed[_-]?phrase|"
+                r"recovery[_-]?phrase|mnemonic|"
+                r"client[_-]?key[_-]?data)=",
                 credential_text) or re.search(
                 # A webhook/magic/reset path segment is the
                 # credential with no ?name= at all:
                 # /webhook/<token> published in the sidebar.
                 r"(?i)/(?:webhooks?|hooks|magic|"
-                r"reset-password|password-reset)/"
+                r"reset-password|password-reset|reset|verify|"
+                r"invite|share|download)/"
                 r"[A-Za-z0-9._-]{12,}",
                 parts.path) or re.search(
                 r"[?&#;/][a-z][a-z0-9]*"

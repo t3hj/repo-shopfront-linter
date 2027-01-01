@@ -1299,5 +1299,44 @@ class TestSvgLinksAndReadableDescription(unittest.TestCase):
                 [f.check for f in report.findings])
 
 
+class TestHomepageCredentialNamesAndPaths(unittest.TestCase):
+    def test_more_credential_names_and_paths_flagged(self):
+        for homepage in (
+                "https://widget.acme.dev/?product_key=abc123",
+                "https://widget.acme.dev/?access_code=482913",
+                "https://widget.acme.dev/?seed_phrase=legal+winner",
+                "https://widget.acme.dev/?invite_code=abc123",
+                "https://widget.acme.dev/?subscription_key=abc",
+                "https://widget.acme.dev/?client-key-data=abc",
+                "https://widget.acme.dev/reset/abcDEF1234567890",
+                "https://widget.acme.dev/invite/abcDEF1234567890",
+                "https://widget.acme.dev/share/abcDEF1234567890"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(tmp)
+                report = lint(
+                    root, metadata=dict(GOOD_META,
+                                        homepage=homepage),
+                    today=TODAY)
+                messages = [f.message for f in report.findings
+                            if f.check == "metadata.homepage"]
+                self.assertTrue(
+                    any("credentials" in m for m in messages),
+                    homepage)
+
+    def test_http_homepage_warning_does_not_quote_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            report = lint(
+                root, metadata=dict(
+                    GOOD_META,
+                    homepage="http://widget.acme.dev/"
+                             "?token=SUPERSECRET123"),
+                today=TODAY)
+            text = " ".join(f.message for f in report.findings)
+            self.assertNotIn("SUPERSECRET123", text)
+            self.assertIn("metadata.homepage",
+                          [f.check for f in report.findings])
+
+
 if __name__ == "__main__":
     unittest.main()

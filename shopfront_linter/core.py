@@ -939,7 +939,13 @@ def _unsafe_link_reason(target: str):
         return "embedded credentials"
     # Webhook URLs are posting credentials in path form,
     # whatever host shape they take.
-    if host in ("hooks.slack.com", "maker.ifttt.com") \
+    # The office365 and slack-gov hosts and an uppercase
+    # webhook path are the same posting credential: an
+    # outlook.office365.com webhook, a hooks.slack-gov.com
+    # URL and HTTPS://DISCORD.COM/API/WEBHOOKS/... all
+    # published beside their plain spellings.
+    if host in ("hooks.slack.com", "hooks.slack-gov.com",
+                "maker.ifttt.com") \
             or host.endswith(".make.com") \
             or ((host in ("discord.com", "discordapp.com")
                  or host.endswith((".discord.com",
@@ -947,12 +953,14 @@ def _unsafe_link_reason(target: str):
                 # The canary/ptb hosts and the versioned
                 # /api/v10/webhooks/ path are the same
                 # posting credential.
-                and re.search(r"/api/(?:v\d+/)?webhooks/",
+                and re.search(r"(?i)/api/(?:v\d+/)?webhooks/",
                               parts.path)) \
             or host == "hooks.zapier.com" \
-            or host.endswith(".webhook.office.com") \
-            or (host == "outlook.office.com"
-                and "/webhook/" in parts.path) \
+            or host.endswith((".webhook.office.com",
+                              ".webhook.office365.com")) \
+            or (host in ("outlook.office.com",
+                         "outlook.office365.com")
+                and "/webhook/" in parts.path.lower()) \
             or re.search(r"/bot\d+:[A-Za-z0-9_-]{8,}",
                          parts.path) \
             or host in ("webhook.site", "requestbin.com",
@@ -1498,7 +1506,8 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
     if not homepage:
         report.add("metadata.homepage", "info", "No homepage URL supplied",
                    "Link the live demo or docs from the repo sidebar.")
-    elif not re.fullmatch(r"https://[^\s/]+(?:/\S*)?", homepage):
+    elif not re.fullmatch(r"(?i)https://[^\s/]+(?:/\S*)?",
+                          homepage):
         # "https://" alone, or a host with a space in it, passed
         # the prefix test and linked nowhere. Never quote a
         # credential back into the report.
@@ -1654,7 +1663,19 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
         elif host in ("webhook.site", "requestbin.com",
                       "requestbin.net", "pipedream.net",
                       "beeceptor.com",
-                      "hooks.slack.com", "hooks.zapier.com") \
+                      "hooks.slack.com", "hooks.slack-gov.com",
+                      "hooks.zapier.com", "maker.ifttt.com") \
+                or ((host in ("discord.com", "discordapp.com")
+                     or host.endswith((".discord.com",
+                                       ".discordapp.com")))
+                    and re.search(
+                        r"(?i)/api/(?:v\d+/)?webhooks/",
+                        parts.path)) \
+                or (host in ("outlook.office.com",
+                             "outlook.office365.com")
+                    and "/webhook/" in parts.path.lower()) \
+                or re.search(r"/bot\d+:[A-Za-z0-9_-]{8,}",
+                             parts.path) \
                 or host.endswith(
                     (".pipedream.net", ".ngrok.io",
                      ".ngrok-free.app", ".trycloudflare.com",
@@ -1664,6 +1685,7 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                      ".pinggy.link", ".bore.pub",
                      ".expose.sh", ".beeceptor.com",
                      ".webhook.office.com",
+                     ".webhook.office365.com", ".make.com",
                      # The README list already refused
                      # these tunnels and dev previews; the
                      # same address in the sidebar passed.

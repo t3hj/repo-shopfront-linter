@@ -1725,6 +1725,48 @@ class TestReadmeConnectionStrings(unittest.TestCase):
                 "https://discord.com/api/v10/channels/123"):
             self.assertIsNone(_unsafe_link_reason(url), url)
 
+    def test_office365_and_slack_gov_webhooks_flagged(self):
+        # The office365/slack-gov hosts and an uppercase
+        # webhook path published in the README beside
+        # their plain spellings, and a Discord/IFTTT/Make/
+        # Telegram webhook passed as a homepage. A valid
+        # uppercase HTTPS homepage was flagged as not
+        # https.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in (
+                "https://outlook.office365.com/webhook/abc/"
+                "IncomingWebhook/def/ghi",
+                "https://tenant.webhook.office365.com/"
+                "webhookb2/abc/def",
+                "https://hooks.slack-gov.com/services/T/B/x",
+                "HTTPS://DISCORD.COM/API/WEBHOOKS/123/abc"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        self.assertIsNone(_unsafe_link_reason(
+            "https://discord.com/channels/123/456"))
+        from shopfront_linter.core import Report, check_metadata
+        for homepage in (
+                "https://outlook.office365.com/webhook/abc/def",
+                "https://hooks.slack-gov.com/services/T/B/x",
+                "https://discord.com/api/webhooks/123/abc",
+                "https://maker.ifttt.com/trigger/x/with/key/abc",
+                "https://hook.eu1.make.com/abc123",
+                "https://api.telegram.org/bot123456:"
+                "ABCsecretvalue/sendMessage"):
+            with tempfile.TemporaryDirectory() as root:
+                report = Report(root)
+                check_metadata(Path(root), report, dict(
+                    GOOD_META, homepage=homepage), "")
+                self.assertIn(
+                    "metadata.homepage",
+                    [f.check for f in report.findings], homepage)
+        with tempfile.TemporaryDirectory() as root:
+            report = Report(root)
+            check_metadata(Path(root), report, dict(
+                GOOD_META, homepage="HTTPS://widget.acme.dev"), "")
+            self.assertNotIn(
+                "metadata.homepage",
+                [f.check for f in report.findings])
+
     def test_more_tunnels_and_credential_files_flagged(self):
         # ngrok's other domains, Cloudflare/localhost.run
         # and friends are the same borrowed hostname, and a

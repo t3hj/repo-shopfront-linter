@@ -4423,5 +4423,65 @@ class TestFlowJobsAndLoopBodies(unittest.TestCase):
                     licence)
 
 
+class TestReadmeJwtAndCardSecrets(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def test_jwt_and_card_in_readme_are_secrets(self):
+        # A bare JWT and a Luhn-valid card number pasted
+        # into the README scored as a tidy shopfront
+        # beside the key shapes already read. The
+        # documented examples stay documentation: the
+        # jwt.io token, an unsigned alg=none token and
+        # the payment test cards are not credentials to
+        # rotate, and the finding never quotes the value.
+        jwt = ("eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9"
+               ".eyJzdWIiOiJ1c2VyLTk4NzY1Iiwic2NvcGUi"
+               "OiJhZG1pbiJ9.abcDEF1234567890abcDEF"
+               "1234567890abcDEF12")
+        for extra in (jwt, "Bearer " + jwt,
+                      "4532 0151 1283 0366",
+                      "4532015112830366",
+                      "4532-0151-1283-0366",
+                      "5425 2334 3010 9903"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + extra)
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn("readme.secrets",
+                              self.checks(report), extra)
+                for finding in report.findings:
+                    self.assertNotIn(jwt, finding.message)
+                    self.assertNotIn("4532", finding.message)
+        for extra in (
+                # The jwt.io example and an unsigned token.
+                "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+                ".eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6"
+                "IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ"
+                ".SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_"
+                "adQssw5c",
+                "eyJhbGciOiJub25lIn0.eyJhZG1pbiI6dHJ1ZX0.",
+                # Documented payment test cards.
+                "4242 4242 4242 4242",
+                "4111 1111 1111 1111",
+                "3782 822463 10005",
+                "3714 496353 98431",
+                "6011 1111 1111 1117",
+                "3530 1113 3330 0000",
+                # Luhn-failing and non-card numbers.
+                "4532 0151 1283 0367",
+                "1234 5678 9012 3456",
+                "Order 45320151128303660 shipped"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + extra)
+                self.assertNotIn(
+                    "readme.secrets",
+                    self.checks(lint(
+                        root, metadata=GOOD_META,
+                        today=TODAY)), extra)
+
+
 if __name__ == "__main__":
     unittest.main()

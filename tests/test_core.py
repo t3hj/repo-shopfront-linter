@@ -2034,6 +2034,48 @@ class TestOfficeEditorAndIntranetLinks(unittest.TestCase):
         self.assertIsNone(_unsafe_link_reason(
             "https://example.org/docs"))
 
+    def test_wrapper_and_fork_editor_schemes_flagged(self):
+        # microsoft-edge: re-opens what it wraps, the
+        # Windows app schemes open local settings, and the
+        # VS Code forks / slashless spelling open local
+        # files beside vscode://file/.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in ("microsoft-edge:file:///etc/passwd",
+                    "microsoft-edge:javascript:alert(1)",
+                    "ms-settings:privacy",
+                    "ms-calculator://",
+                    "windsurf://file/etc/passwd",
+                    "trae://file/etc/passwd",
+                    "positron://file/etc/passwd",
+                    "vscode:file:///etc/passwd"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        self.assertIsNone(_unsafe_link_reason(
+            "vscode://extension/ms-python.python"))
+
+    def test_static_badge_does_not_count_as_ci(self):
+        # A static shields badge labelled "actions-passing"
+        # and a blob link to docs/actions.md satisfied the
+        # build-status check with no build behind them; a
+        # <picture><source srcset> badge was invisible.
+        from shopfront_linter.core import Report, check_badges
+        for badge in (
+                "![build](https://img.shields.io/badge/"
+                "actions-passing-brightgreen)",
+                "![x](https://github.com/me/proj/blob/main/"
+                "docs/actions.md)"):
+            report = Report("x")
+            check_badges(badge, report, {"repo": "me/proj"})
+            self.assertIn("badges.ci",
+                          [f.check for f in report.findings], badge)
+        report = Report("x")
+        check_badges(
+            '<picture><source srcset="https://github.com/'
+            'other/proj/actions/workflows/ci.yml/badge.svg">'
+            '<img src="x.png"></picture>',
+            report, {"repo": "me/proj"})
+        self.assertIn("badges.repo",
+                      [f.check for f in report.findings])
+
 
 if __name__ == "__main__":
     unittest.main()

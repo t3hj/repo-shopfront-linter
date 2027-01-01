@@ -630,8 +630,12 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     # angle-bracket form [x](<docs/my file.md>) is how a path
     # with a space is written; it matched nothing and a broken
     # one passed.
+    # Nested brackets in the link text and a parenthesised
+    # title are the same link: [a [b]](missing.md) and
+    # [x](missing.md (title)) matched nothing.
     targets = re.findall(
-        r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)", text)
+        r"!?\[(?:[^\[\]]|\[[^\]]*\])*\]\(([^)\s]+)"
+        r"(?:\s+(?:[\"'][^\"']*[\"']|\([^)]*\)))?\)", text)
     targets += re.findall(r"!?\[[^\]]*\]\(<([^>]+)>"
                           r"(?:\s+[\"'][^\"']*[\"'])?\)", text)
     targets += re.findall(r"^\s{0,3}\[(?!\^)[^\]]+\]:\s*<([^>]+)>",
@@ -639,6 +643,23 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     targets += re.findall(r"^\s{0,3}\[(?!\^)[^\]]+\]:\s*(\S+)", text, re.M)
     targets += re.findall(r"""<(?:a|img)\b[^>]*\b(?:href|src)=["']([^"']+)["']""",
                           text, re.I)
+    # An unquoted href/src, a srcset candidate and a video
+    # poster load the same local file a quoted src does;
+    # each broken one passed as no link at all.
+    targets += re.findall(
+        r"<(?:a|img|source|video|link|script)\b[^>]*"
+        r"\b(?:href|src|poster)=(?!['\"])([^\s>]+)",
+        text, re.I)
+    targets += re.findall(
+        r"""<(?:img|source|video)\b[^>]*\bposter=["']([^"']+)["']""",
+        text, re.I)
+    for srcset in re.findall(
+            r"""<(?:img|source)\b[^>]*\bsrcset=["']([^"']+)["']""",
+            text, re.I):
+        for candidate in srcset.split(","):
+            url = candidate.strip().split()
+            if url and not url[0].startswith("data:"):
+                targets.append(url[0])
     broken = []
     own_slugs = None
     for target in targets:

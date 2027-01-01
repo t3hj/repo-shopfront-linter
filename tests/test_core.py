@@ -999,6 +999,24 @@ class TestHomepageCredentialsRound35(unittest.TestCase):
                     "metadata.homepage",
                     [f.check for f in report.findings], host)
 
+class TestLocalLinkFormsRound35(unittest.TestCase):
+    def test_unquoted_srcset_poster_and_nested_links_checked(self):
+        for link in ("<a href=docs/missing.md>x</a>",
+                     '<img srcset="docs/missing.png 1x">',
+                     '<picture><source srcset="docs/missing.png">'
+                     "</picture>",
+                     '<video poster="docs/missing.png"></video>',
+                     "[a [b]](docs/missing.md)",
+                     "[x](docs/missing.md (title))"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + link + "\n")
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn(
+                    "readme.local-links",
+                    [f.check for f in report.findings], link)
+
 
 if __name__ == "__main__":
     unittest.main()

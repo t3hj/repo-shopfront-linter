@@ -701,6 +701,9 @@ class Round30ShopfrontTests(unittest.TestCase):
         for homepage in (
                 "https://localhost./x", "https://example.com./x",
                 "https://0x7f.0.0.1/x",
+                "https://abc123.ngrok-free.app/x",
+                "https://abc123.serveo.net/x",
+                "https://webhook.site/abc123secret",
                 "https://docs.python.org/?api_key=secret123"):
             report = self._lint(
                 {"README.md": readme},
@@ -1516,7 +1519,21 @@ class TestMoreUnsafeReadmeLinks(unittest.TestCase):
                 "https://abc123.ngrok-free.app/hook",
                 "https://example.org/.env",
                 "https://example.org/.git/config",
-                "https://example.org/credentials.json")))
+                "https://example.org/credentials.json",
+                "https://example.org/?private_token=abc123secret",
+                "https://example.org/?secret_key=abc123secret",
+                "https://example.org/?session_token=abc123secret",
+                "https://example.org/?reset_token=abc123secret",
+                "https://example.org/?x-api-key=abc123secret",
+                "https://abc123.serveo.net/hook",
+                "https://abc123.loca.lt/hook",
+                "https://abc123.localtunnel.me/hook",
+                "https://example.org/.env.bak",
+                "https://example.org/.env.backup",
+                "https://example.org/%2eenv",
+                "https://example.org/.aws/credentials",
+                "https://example.org/.netrc",
+                "https://example.org/wp-config.php")))
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp, readme=GOOD_README + "\n" + links)
             report = lint(root, metadata=GOOD_META, today=TODAY)

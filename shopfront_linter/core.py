@@ -849,7 +849,13 @@ def _unsafe_link_reason(target: str):
                         "requestbin.net", "pipedream.net") \
             or host.endswith((".pipedream.net", ".ngrok.io",
                               ".ngrok-free.app",
-                              ".trycloudflare.com")):
+                              ".trycloudflare.com",
+                              # The other tunnel services are
+                              # the same borrowed hostname
+                              # pointing at a laptop.
+                              ".serveo.net", ".loca.lt",
+                              ".localtunnel.me",
+                              ".pagekite.me")):
         # Teams and Telegram webhook/bot URLs are posting
         # credentials in path form, like Slack/Discord.
         return "embedded credentials"
@@ -876,6 +882,15 @@ def _unsafe_link_reason(target: str):
             r"pass|refresh|assertion|verification[_-]?code|"
             r"security[_-]?code|auth[_-]?code|totp|"
             r"passphrase|cookie|authorization|mfa|sso|psk|"
+            # Compound names are the same credential:
+            # ?private_token=, ?secret_key=,
+            # ?session_token=, ?reset_token= and
+            # ?x-api-key= published beside ?token=.
+            r"private[_-]?token|secret[_-]?key|"
+            r"session[_-]?(?:token|key)|remember[_-]?token|"
+            r"reset[_-]?token|confirmation[_-]?token|"
+            r"access[_-]?key|api[_-]?secret|app[_-]?secret|"
+            r"x-api-key|"
             r"magic[_-]?link)=", credential_text) \
             or re.search(
                 r"(?i)/(?:webhooks?|hooks|magic|magic[-_]?link|"
@@ -890,13 +905,21 @@ def _unsafe_link_reason(target: str):
     # .git/config, a private key or credentials.json
     # linked from the README, while .env.example (the
     # template) stays clean.
+    # The encoded spelling is the same file: /%2eenv
+    # published beside /.env, and the backup copies
+    # (.env.bak, .env.backup) beside the original, as
+    # did .aws/credentials, .netrc, .git-credentials
+    # and wp-config.php.
     if re.search(
             r"(?i)/(?:\.env(?:\.(?:local|production|prod|"
-            r"staging|development|dev|test))?|\.git/"
-            r"(?:config|credentials)|id_(?:rsa|dsa|ecdsa|"
+            r"staging|development|dev|test|backup|bak|old|"
+            r"save|swp|orig))?|\.git/"
+            r"(?:config|credentials)|\.aws/credentials|"
+            r"\.netrc|\.git-credentials|wp-config\.php|"
+            r"id_(?:rsa|dsa|ecdsa|"
             r"ed25519)|[^/]+\.(?:pem|key|p12|pfx)|"
             r"credentials\.json|service[-_]?account[^/]*"
-            r"\.json)(?:$|[?#])", parts.path):
+            r"\.json)(?:$|[?#])", unquote(parts.path)):
         return "embedded credentials"
     if host in ("localhost", "localhost.localdomain") \
             or host.endswith((".localhost", ".local",
@@ -1388,6 +1411,22 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
             report.add("metadata.homepage", "warning",
                        "Homepage URL carries embedded credentials",
                        "Remove the credential from the URL.")
+        elif host in ("webhook.site", "requestbin.com",
+                      "requestbin.net", "pipedream.net",
+                      "hooks.slack.com", "hooks.zapier.com") \
+                or host.endswith(
+                    (".pipedream.net", ".ngrok.io",
+                     ".ngrok-free.app", ".trycloudflare.com",
+                     ".serveo.net", ".loca.lt",
+                     ".localtunnel.me", ".pagekite.me",
+                     ".webhook.office.com")):
+            # A tunnel or webhook-catcher homepage is a
+            # borrowed hostname pointing at a laptop; the
+            # README check already refuses both.
+            report.add("metadata.homepage", "warning",
+                       "Homepage is a tunnel or webhook "
+                       "catcher address",
+                       "Link the public https address.")
         # Wildcard-DNS loopback (127-0-0-1.sslip.io,
         # 192.168.1.1.nip.io, *.localtest.me) resolves to
         # the embedded private address, not a public site.

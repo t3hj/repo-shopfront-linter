@@ -776,6 +776,18 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                 r"x-amz-credential|x-goog-credential|"
                 r"x-amz-security-token|session[_-]?id|"
                 r"account[_-]?key|"
+                # Short credential names and the OAuth
+                # callback spellings published exactly like
+                # token= did: ?pin=, ?cvv=,
+                # ?verification_code=, ?pass=, ?refresh=,
+                # ?code_verifier= and ?client_assertion=
+                # all passed in silence.
+                r"pin|cvv2?|cvc|pass|refresh|assertion|"
+                r"verification[_-]?code|security[_-]?code|"
+                r"auth[_-]?code|otp[_-]?code|login[_-]?code|"
+                r"one[_-]?time[_-]?code|mfa[_-]?code|2fa|"
+                r"code[_-]?verifier|client[_-]?assertion|"
+                r"(?:token|secret|api[_-]?key)\d+|"
                 r"[a-z0-9_-]*_(?:secret|token|password)"
                 r"(?:_[a-z0-9]+)*|x-api-key)=",
                 credential_text):

@@ -839,6 +839,16 @@ class TestHomepageRound33(unittest.TestCase):
                 "https://mysite.dev/?session_id=abc",
                 "https://mysite.dev/?aws_secret_access_key=abc",
                 "https://mysite.dev/?AccountKey=abc",
+                "https://mysite.dev/?pin=1234",
+                "https://mysite.dev/?cvv=123",
+                "https://mysite.dev/?verification_code=123456",
+                "https://mysite.dev/?auth_code=abc",
+                "https://mysite.dev/?otp_code=123456",
+                "https://mysite.dev/?pass=abc",
+                "https://mysite.dev/?refresh=abc",
+                "https://mysite.dev/?code_verifier=abc",
+                "https://mysite.dev/?client_assertion=abc",
+                "https://mysite.dev/#pin=1234",
                 "https://mysite.dev/?x-api-key=abc"):
             report = Report("x")
             with tempfile.TemporaryDirectory() as tmp:

@@ -3215,6 +3215,22 @@ def _script_can_fail(script, root=None, _depth=0):
         r"php|perl)\s+(?:--version|-version|version|-v|-V)"
         r"|python3?(?:\.\d+)?\s+(?:--version|-V)"
         r"|(?:command\s+-v|which|type)\s+\S+"
+        # Listing tests is collecting by another name:
+        # "jest --listTests", "go test -list .",
+        # "cargo test -- --list", "dotnet test
+        # --list-tests" and "phpunit --list-tests" run
+        # zero tests and counted as CI beside the
+        # pytest collect-only form above.
+        r"|(?:npx\s+)?(?:jest|vitest)\b(?:\s+[^&|;]*)?"
+        r"\s--listTests(?:\s[^&|;]*)?"
+        r"|go\s+test\b(?:\s+[^&|;]*)?\s-list\b"
+        r"(?:\s[^&|;]*)?"
+        r"|cargo\s+test\b(?:\s+[^&|;]*)?\s--\s+--list\b"
+        r"(?:\s[^&|;]*)?"
+        r"|dotnet\s+test\b(?:\s+[^&|;]*)?"
+        r"\s--list-tests(?:\s[^&|;]*)?"
+        r"|(?:vendor/bin/)?phpunit\b(?:\s+[^&|;]*)?"
+        r"\s--list-tests(?:\s[^&|;]*)?"
         r"|wait")
     text = "\n".join(
         line for line in str(script).splitlines()

@@ -3946,6 +3946,25 @@ def check_community_files(root: Path, report: Report):
         if not trigger:
             return False
         value = trigger.group(1).strip()
+        if value[:1] in ("{", "["):
+            # A flow trigger wrapped over several lines
+            # ("on: {\n  workflow_dispatch: {}\n}") read
+            # as the bare "{" and counted as CI present,
+            # because no event name was ever seen. Read
+            # to the closing bracket.
+            depth = value.count("{") + value.count("[") \
+                - value.count("}") - value.count("]")
+            rest_lines = text[trigger.end():].splitlines()
+            index = 0
+            while depth > 0 and index < len(rest_lines) \
+                    and index < 50:
+                line = rest_lines[index]
+                if re.match(r"jobs[ \t]*:", line):
+                    break
+                value += " " + line.strip()
+                depth += line.count("{") + line.count("[") \
+                    - line.count("}") - line.count("]")
+                index += 1
         if value in ("[]", "{}", "null", "~"):
             return False
         # Only a trigger that fires on a change gates
@@ -4021,6 +4040,94 @@ def check_community_files(root: Path, report: Report):
                             patterns[patterns.index(pattern):]
                             for pattern in patterns):
                         return False
+            # A flow event filtered to nothing never
+            # fires, as the block form below already
+            # knew: "on: {push: {branches-ignore:
+            # ['**']}}", the paths-ignore twin and an
+            # empty "branches: []" all counted as CI
+            # present, and a push so filtered beside a
+            # closed-only pull_request counted too. Read
+            # each top-level event segment on its own: a
+            # surviving gating event beside a filtered
+            # one is still CI.
+            if not reusable and value.startswith("{"):
+                segments = []
+                depth = 0
+                start = 1
+                quote = ""
+                for pos, char in enumerate(value):
+                    if quote:
+                        if char == quote:
+                            quote = ""
+                    elif char in "\"'":
+                        quote = char
+                    elif char in "{[":
+                        depth += 1
+                    elif char in "}]":
+                        depth -= 1
+                        if depth == 0:
+                            segments.append(value[start:pos])
+                    elif char == "," and depth == 1:
+                        segments.append(value[start:pos])
+                        start = pos + 1
+
+                def _flow_patterns(segment, key):
+                    flow = re.search(
+                        r"\b" + key + r"\s*:\s*\[([^\]]*)\]",
+                        segment)
+                    if not flow:
+                        return None
+                    return [
+                        item.strip(" \t\"'")
+                        for item in flow.group(1).split(",")
+                        if item.strip()]
+
+                def _segment_neutered(name, segment):
+                    for key in ("branches-ignore",
+                                "paths-ignore"):
+                        patterns = _flow_patterns(
+                            segment, key)
+                        if patterns and "**" in patterns:
+                            return True
+                    for key in ("branches", "tags",
+                                "paths"):
+                        patterns = _flow_patterns(
+                            segment, key)
+                        if patterns is not None \
+                                and not patterns:
+                            return True
+                        if patterns and not any(
+                                not pattern.startswith("!")
+                                for pattern in patterns):
+                            return True
+                    if name in ("pull_request",
+                                "pull_request_target"):
+                        types = _flow_patterns(
+                            segment, "types")
+                        if types and _pr_types_neutered(
+                                types):
+                            return True
+                    if name == "push" and re.search(
+                            r"\btags\s*:", segment) \
+                            and not re.search(
+                                r"\bbranches\s*:", segment):
+                        return True
+                    return False
+
+                gating_segments = []
+                for segment in segments:
+                    name_match = re.match(
+                        r"\s*[\"']?([a-z][a-z_]*)[\"']?"
+                        r"\s*:", segment)
+                    if name_match and \
+                            name_match.group(1) in gating:
+                        gating_segments.append(
+                            (name_match.group(1), segment))
+                if gating_segments and all(
+                        _segment_neutered(name, segment)
+                        for name, segment
+                        in gating_segments):
+                    return False
         if not value:
             rest = text[trigger.end():]
             if not re.search(r"(?m)^[ \t]+\S", rest):

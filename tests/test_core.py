@@ -892,6 +892,7 @@ class TestLintInputsRound33(unittest.TestCase):
             workflows = root / ".github" / "workflows"
             workflows.mkdir(parents=True)
             (workflows / "ci.yml").write_text(
+                "on: [push]\n"
                 "jobs: {build: {runs-on: ubuntu-latest, "
                 "steps: [{run: 'true'}]}}\n")
             report = lint(root)

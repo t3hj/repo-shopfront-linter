@@ -3488,6 +3488,95 @@ class TestRound72NeverRunsCi(unittest.TestCase):
         self.assertNotIn("licence.mismatch",
                          self.checks(report))
 
+class TestRound73GatingTriggers(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def _lint(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / ".github/workflows/ci.yml").write_text(text)
+            return lint(root, metadata=GOOD_META, today=TODAY)
+
+    def test_non_gating_events_are_not_ci(self):
+        # "on: [issues]" and friends counted as CI
+        # present: the badge never moves on a push.
+        # A pull_request filtered to closed/labeled
+        # carries no new code either.
+        base = ("name: CI\n%s\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: pytest\n")
+        for trigger in (
+                "on: [issues]", "on: [release]",
+                "on: [watch]", "on: [fork]",
+                "on: [deployment_status]",
+                "on:\n  issues:\n    types: [opened]",
+                "on:\n  pull_request:\n"
+                "    types: [closed]",
+                "on:\n  pull_request:\n"
+                "    types:\n      - labeled",
+                "on: {pull_request: {types: [closed]}}"):
+            report = self._lint(base % trigger)
+            self.assertIn("community.ci",
+                          self.checks(report), trigger)
+        for trigger in (
+                "on: [push]", "on: [merge_group]",
+                "on: [push, issues]",
+                "on:\n  pull_request:\n"
+                "    types: [opened, synchronize]",
+                "on:\n  pull_request:\n"
+                "    types:\n      - opened",
+                "on:\n  issues:\n  push:"):
+            report = self._lint(base % trigger)
+            self.assertNotIn("community.ci",
+                             self.checks(report), trigger)
+
+    def test_expression_continue_on_error_is_not_ci(self):
+        # "continue-on-error: ${{ true }}" counted as
+        # CI that can fail, job and step forms alike.
+        for text in (
+                "name: CI\non: [push]\njobs:\n  test:\n"
+                "    continue-on-error: ${{ true }}\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: pytest\n",
+                "name: CI\non: [push]\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: pytest\n"
+                "        continue-on-error: ${{true}}\n",
+                "name: CI\non: [push]\njobs:\n  test:\n"
+                "    continue-on-error: 'true'\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: pytest\n"):
+            report = self._lint(text)
+            self.assertIn("community.ci",
+                          self.checks(report), text)
+
+    def test_masked_scripts_are_not_ci(self):
+        # An ERR/EXIT trap exiting 0, a subshell that
+        # exits before the tests and a shell wrapper
+        # guarding them all counted as CI that can fail.
+        base = ("name: CI\non: [push]\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: %s\n")
+        for script in (
+                "trap 'exit 0' ERR; pytest",
+                "trap 'exit 0' EXIT; pytest",
+                "(exit 0; pytest)",
+                "(pytest || true)",
+                "bash -c 'pytest || true'",
+                "sh -c 'pytest || true'"):
+            report = self._lint(base % script)
+            self.assertIn("community.ci",
+                          self.checks(report), script)
+        for script in (
+                "pytest",
+                "(pytest)",
+                "bash -c 'pytest'",
+                "trap 'exit 0' ERR; trap - ERR; pytest"):
+            report = self._lint(base % script)
+            self.assertNotIn("community.ci",
+                             self.checks(report), script)
+
 
 if __name__ == "__main__":
     unittest.main()

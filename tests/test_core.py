@@ -1533,7 +1533,15 @@ class TestMoreUnsafeReadmeLinks(unittest.TestCase):
                 "https://example.org/%2eenv",
                 "https://example.org/.aws/credentials",
                 "https://example.org/.netrc",
-                "https://example.org/wp-config.php")))
+                "https://example.org/wp-config.php",
+                "https://example.org/?consumer_secret=abc123secret",
+                "https://example.org/?webhook_secret=abc123secret",
+                "https://example.org/?shared_secret=abc123secret",
+                "https://example.org/?apiToken=abc123secret",
+                "https://example.org/?_token=abc123secret",
+                "https://example.org/?hmac=abc123secret",
+                "https://example.org/?ssh_key=abc123secret",
+                "https://example.org/?PHPSESSID=abc123secret")))
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp, readme=GOOD_README + "\n" + links)
             report = lint(root, metadata=GOOD_META, today=TODAY)
@@ -1541,6 +1549,18 @@ class TestMoreUnsafeReadmeLinks(unittest.TestCase):
                         if f.check == "readme.unsafe-links"]
             self.assertTrue(messages)
             self.assertNotIn("abc123secret", " ".join(messages))
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in ("https://example.org/?consumer_secret=x",
+                    "https://example.org/?apiToken=x",
+                    "https://example.org/?_token=x",
+                    "https://example.org/?hmac=x",
+                    "https://example.org/?ssh_key=x",
+                    "https://example.org/?PHPSESSID=x"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in ("https://example.org/?key_id=1",
+                    "https://example.org/?tokenizer=x",
+                    "https://example.org/login"):
+            self.assertIsNone(_unsafe_link_reason(url), url)
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(
                 tmp, readme=GOOD_README

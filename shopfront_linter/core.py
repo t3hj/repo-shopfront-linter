@@ -906,6 +906,14 @@ def _unsafe_link_reason(target: str):
             r"reset[_-]?token|confirmation[_-]?token|"
             r"access[_-]?key|api[_-]?secret|app[_-]?secret|"
             r"x-api-key|"
+            # The homepage list already refused the general
+            # compound/camel forms; the same URL in the
+            # README published: ?consumer_secret=,
+            # ?webhook_secret=, ?apiToken=, ?_token=,
+            # ?hmac=, ?ssh_key= and ?PHPSESSID=.
+            r"[a-z0-9_-]*_(?:secret|token|password)"
+            r"(?:_[a-z0-9]+)*|[a-z]+(?:token|secret)|"
+            r"hmac|ssh[_-]?key|phpsessid|jsessionid|"
             r"magic[_-]?link)=", credential_text) \
             or re.search(
                 r"(?i)/(?:webhooks?|hooks|magic|magic[-_]?link|"

@@ -61,7 +61,8 @@ WARN  [metadata.topics] No topics supplied
       fix: Add 3-8 topics so the repo is findable by subject.
 ```
 
-Every finding names the check, the problem and the fix. The score
+Every finding names the check, the problem and the fix, worst
+first — errors, then warnings, then info notes. The score
 starts at 100 and deducts 15 per error, 5 per warning and 1 per
 info note. A tidy repository normally scores 99, not 100: the
 social-preview-uploaded note is always an info finding, because a
@@ -86,16 +87,29 @@ drift, not a quality grade.
 ## GitHub Action
 
 ```yaml
-- uses: actions/checkout@v4
-- uses: t3hj/repo-shopfront-linter@v1
-  with:
-    fail-on: warning
-    min-score: "80"
-    topics: "cli,python,tables"
+name: Shopfront
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  shopfront:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: t3hj/repo-shopfront-linter@v1
+        with:
+          fail-on: warning
+          min-score: "80"
+          topics: "cli,python,tables"
 ```
 
-The report lands in the job summary as a table. `fail-on` takes
-`error` (the default), `warning` or `never`.
+The checkout step is required — the action reads the repository
+from disk — and it needs no write permission. The report lands in
+the job summary as a table, worst findings first. `fail-on` takes
+`error` (the default), `warning` or `never`. Start with the default
+`fail-on: error` and no `min-score` if you only want the report:
+`warning` plus a score floor will fail a first run on a repository
+that has never been tidied.
 
 | Input | Default | What it does |
 |---|---|---|

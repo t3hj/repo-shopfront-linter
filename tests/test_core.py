@@ -71,7 +71,10 @@ def make_repo(root, readme=GOOD_README, licence=MIT):
     (templates / "bug.md").write_text("bug\n")
     workflows = root / ".github" / "workflows"
     workflows.mkdir(parents=True, exist_ok=True)
-    (workflows / "ci.yml").write_text("name: CI\non: [push]\njobs:\n  test:\n    runs-on: ubuntu-latest\n")
+    (workflows / "ci.yml").write_text(
+        "name: CI\non: [push]\njobs:\n  test:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n      - run: pytest\n")
     (root / "pyproject.toml").write_text(
         '[project]\nversion = "1.2.3"\ndescription = "Tidy tables from plain lists"\n')
     return root
@@ -2541,10 +2544,12 @@ class TestVpnVaultTunnelAndIpv6Links(unittest.TestCase):
         for name, content in (
                 (".gitea/workflows/ci.yml",
                  "name: CI\non: [push]\njobs:\n  test:\n"
-                 "    runs-on: ubuntu-latest\n"),
+                 "    runs-on: ubuntu-latest\n"
+                 "    steps:\n      - run: pytest\n"),
                 (".forgejo/workflows/ci.yaml",
                  "name: CI\non: [push]\njobs:\n  test:\n"
-                 "    runs-on: ubuntu-latest\n"),
+                 "    runs-on: ubuntu-latest\n"
+                 "    steps:\n      - run: pytest\n"),
                 (".build.yml",
                  "image: alpine/edge\ntasks:\n"
                  "  - test: pytest\n"),

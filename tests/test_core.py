@@ -2377,5 +2377,63 @@ class TestGitlabAndShieldsCiBadges(unittest.TestCase):
                       [f.check for f in report.findings])
 
 
+class TestCirrusSourcehutAndOtherHostBadges(unittest.TestCase):
+    def test_other_host_ci_badges_and_wrong_repo(self):
+        from shopfront_linter.core import Report, check_badges
+        # Cirrus/SourceHut badges, Codecov's gl/bb and
+        # CircleCI's bb spellings, Coveralls' gitlab/
+        # bitbucket forms and the shields cirrus/check-runs
+        # forms read as no build status, and a
+        # wrong-repository one passed in silence.
+        for url in (
+                "https://api.cirrus-ci.com/github/me/proj.svg",
+                "https://builds.sr.ht/~me/proj.svg",
+                "https://codecov.io/gl/me/proj/branch/main/"
+                "graph/badge.svg",
+                "https://codecov.io/bb/me/proj/branch/main/"
+                "graph/badge.svg",
+                "https://circleci.com/bb/me/proj.svg?style=svg",
+                "https://dl.circleci.com/status-badge/img/bb/"
+                "me/proj/tree/main.svg",
+                "https://coveralls.io/repos/gitlab/me/proj/"
+                "badge.svg",
+                "https://coveralls.io/repos/bitbucket/me/proj/"
+                "badge.svg",
+                "https://img.shields.io/cirrus/github/me/proj",
+                "https://img.shields.io/github/check-runs/"
+                "me/proj/main"):
+            report = Report("x")
+            check_badges(f"![CI]({url})", report,
+                         {"repo": "me/proj"})
+            self.assertEqual(report.findings, [], url)
+            report = Report("x")
+            check_badges(f"![CI]({url})", report,
+                         {"repo": "bob/other"})
+            self.assertIn("badges.repo",
+                          [f.check for f in report.findings], url)
+        # A quality/security badge is not build status, but
+        # one naming another repository is still flagged.
+        for url in (
+                "https://snyk.io/test/github/other/proj/"
+                "badge.svg",
+                "https://deepsource.io/gh/other/proj.svg",
+                "https://scrutinizer-ci.com/g/other/proj/"
+                "badges/quality-score.png?b=main"):
+            report = Report("x")
+            check_badges(f"![badge]({url})", report,
+                         {"repo": "me/proj"})
+            self.assertIn("badges.repo",
+                          [f.check for f in report.findings], url)
+            self.assertIn("badges.ci",
+                          [f.check for f in report.findings], url)
+        # An incomplete shape is still not build status.
+        report = Report("x")
+        check_badges(
+            "![CI](https://api.cirrus-ci.com/github/me)",
+            report, {"repo": "me/proj"})
+        self.assertIn("badges.ci",
+                      [f.check for f in report.findings])
+
+
 if __name__ == "__main__":
     unittest.main()

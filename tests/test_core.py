@@ -2076,6 +2076,73 @@ class TestOfficeEditorAndIntranetLinks(unittest.TestCase):
         self.assertIn("badges.repo",
                       [f.check for f in report.findings])
 
+    def test_incomplete_badge_shapes_do_not_count_as_ci(self):
+        # The actions page itself, a shields status with
+        # no workflow, and service paths naming no
+        # repository counted as build status; an uppercase
+        # path and a trailing-dot/www host evaded the
+        # wrong-repository check while counting as CI.
+        from shopfront_linter.core import Report, check_badges
+        for badge in (
+                "![CI](https://github.com/me/proj/actions)",
+                "![CI](https://github.com/me/proj/actions/"
+                "workflows/ci.yml)",
+                "![CI](https://img.shields.io/github/actions/"
+                "workflow/status/)",
+                "![cov](https://codecov.io/gh/)",
+                "![cov](https://codecov.io/gh/other)",
+                "![cov](https://coveralls.io/github/)",
+                "![CI](https://circleci.com/gh/)"):
+            report = Report("x")
+            check_badges(badge, report, {"repo": "me/proj"})
+            self.assertIn("badges.ci",
+                          [f.check for f in report.findings],
+                          badge)
+        for badge in (
+                "![CI](https://img.shields.io/github/actions/"
+                "workflow/status/other/proj)",
+                "![CI](https://github.com./other/proj/actions/"
+                "workflows/ci.yml/badge.svg)",
+                "![CI](https://www.github.com/other/proj/"
+                "actions/workflows/ci.yml/badge.svg)",
+                "![CI](https://github.com/OTHER/PROJ/ACTIONS/"
+                "WORKFLOWS/ci.yml/badge.svg)",
+                "![CI](https://img.shields.io/GITHUB/ACTIONS/"
+                "WORKFLOW/STATUS/other/proj/ci.yml)",
+                "![cov](https://codecov.io/GH/other/proj/"
+                "graph/badge.svg)"):
+            report = Report("x")
+            check_badges(badge, report, {"repo": "me/proj"})
+            self.assertIn("badges.repo",
+                          [f.check for f in report.findings],
+                          badge)
+
+    def test_generic_local_file_and_wrapper_schemes_flag(self):
+        # The next editor fork and the next ms-* app scheme
+        # published beside the named ones: the shape (a
+        # file:/ target or an absolute local path parameter)
+        # is the flag, not the scheme name.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in ("kiro://file/etc/passwd",
+                    "fleet://open?file=/etc/passwd",
+                    "obsidian://open?path=/etc/passwd",
+                    "mvim://open?url=file:///etc/passwd",
+                    "googlechrome://example.com",
+                    "edge://settings",
+                    "ms-teams://teams.microsoft.com/l/meetup",
+                    "ms-officecmd:ofe|u|https://evil.example"
+                    "/x.docx",
+                    "chrome-extension://abcdefghijklmnop"
+                    "/popup.html",
+                    "livescript:alert(1)",
+                    "feed:https://example.com/rss"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in ("slack://channel?team=T123&id=C123",
+                    "vscode://extension/ms-python.python",
+                    "obsidian://open?vault=notes&file=todo",
+                    "https://example.com/docs"):
+            self.assertIsNone(_unsafe_link_reason(url), url)
+
 
 if __name__ == "__main__":
     unittest.main()

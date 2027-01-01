@@ -3521,10 +3521,23 @@ def _script_can_fail(script, root=None, _depth=0,
         if re.fullmatch(
                 r"(?:then|else|fi|do|done|esac)", segment) \
                 or re.match(
-                    r"(?:elif|while|until|for|case)\b",
+                    r"(?:elif|while|until|for|case|select)\b",
                     segment):
             # A condition or loop header: its failure
             # does not fail the step.
+            return False
+        # A loop/branch body rides on the same segment as
+        # its keyword: "until pytest; do break; done" and
+        # "while pytest; do echo ok; done" counted because
+        # "do break"/"do echo" matched no no-op, although
+        # the condition is exempt from -e and the body
+        # cannot fail. Read the body, not the keyword.
+        body = re.match(r"(?:do|then|else)\s+(.+)$", segment,
+                        re.S)
+        if body:
+            segment = body.group(1).strip()
+        if re.fullmatch(r"(?:break|continue)(?:\s+\d+)?",
+                        segment):
             return False
         if re.fullmatch(noop, segment) \
                 or re.fullmatch(collect_only, segment) \
@@ -4283,11 +4296,28 @@ def check_community_files(root: Path, report: Report):
                      text):
             # Flow form is still a job that must do
             # something: {steps: [{run: 'true'}]} and a
-            # checkout-only flow job are CI theatre.
-            runs = re.findall(
-                r"run\s*:\s*['\"]([^'\"]*)['\"]", text)
+            # checkout-only flow job are CI theatre. The
+            # unquoted spelling is the same step: only
+            # run: 'pytest' was read, so a real
+            # {steps: [{run: pytest}]} job was called
+            # no CI at all.
+            runs = [quoted or bare.strip()
+                    for quoted, bare in re.findall(
+                        r"run\s*:\s*(?:['\"]([^'\"]*)['\"]"
+                        r"|([^,}\]\n]+))", text)]
             uses = re.findall(
                 r"uses\s*:\s*['\"]?([^,'\"}\]]+)", text)
+            if runs and not re.search(
+                    r"runs-on\s*:\s*[^,}\]\s]", text):
+                # No runs-on is rejected by GitHub in flow
+                # form too; a reusable-workflow uses job
+                # legitimately has none and no run steps.
+                return False
+            if re.search(
+                    r"(?<![\w-])if\s*:\s*['\"]?(?:false|no|off"
+                    r"|\$\{\{\s*(?:false|!true)\s*\}\})",
+                    text):
+                return False
             # The expression spelling is the same switch:
             # "continue-on-error: ${{ true }}" (job, step
             # and flow forms) counted as CI that can fail.
@@ -4326,6 +4356,26 @@ def check_community_files(root: Path, report: Report):
         run_block_indent = None
 
         def _step_key(step, text):
+            if text.strip().startswith("{"):
+                # A flow step ("- {run: pytest}") is the
+                # same step as the block spelling.
+                for quoted, bare in re.findall(
+                        r"run\s*:\s*(?:['\"]([^'\"]*)['\"]"
+                        r"|([^,}\]\n]+))", text):
+                    step["run"].append(quoted or bare.strip())
+                use = re.search(
+                    r"uses\s*:\s*['\"]?([^,'\"}\]]+)", text)
+                if use:
+                    step["uses"] = use.group(1).strip()
+                if re.search(
+                        r"(?<![\w-])if\s*:\s*['\"]?"
+                        r"(?:false|no|off)\b", text):
+                    step["off"] = True
+                if re.search(
+                        r"continue-on-error\s*:\s*['\"]?"
+                        r"(?:true|yes|on)\b", text):
+                    step["coe"] = True
+                return
             pair = re.match(
                 r"\s*(run|uses|if|continue-on-error|name"
                 r"|shell)\s*:\s*(.*?)\s*$", text)
@@ -4384,6 +4434,44 @@ def check_community_files(root: Path, report: Report):
                              "matrix_include": False,
                              "matrix_dim": None,
                              "exclude_indent": None})
+                # A whole job in flow form on its own line
+                # ("test: {runs-on: ubuntu-latest, steps:
+                # [{run: pytest}]}") is the same job: only
+                # the block spelling was read, so real CI
+                # was called missing.
+                if "{" in line:
+                    job = jobs[-1]
+                    if re.search(
+                            r"runs-on\s*:\s*[^,}\]\s]", line):
+                        job["runs_on"] = True
+                    if re.search(
+                            r"(?<![\w-])if\s*:\s*['\"]?"
+                            r"(?:false|no|off)\b", line):
+                        job["off"] = True
+                    if re.search(
+                            r"continue-on-error\s*:\s*['\"]?"
+                            r"(?:true|yes|on)\b", line):
+                        job["coe"] = True
+                    flow_runs = [
+                        quoted or bare.strip()
+                        for quoted, bare in re.findall(
+                            r"run\s*:\s*(?:['\"]([^'\"]*)['\"]"
+                            r"|([^,}\]\n]+))", line)]
+                    flow_uses = [
+                        use for use in re.findall(
+                            r"uses\s*:\s*['\"]?"
+                            r"([^,'\"}\]]+)", line)
+                        if not _is_setup_use(use)]
+                    if flow_runs or flow_uses or re.search(
+                            r"steps\s*:\s*\[\s*[^\]\s]", line):
+                        job["steps"] = True
+                        job["step_list"].append({
+                            "off": False, "coe": False,
+                            "uses": (flow_uses[0]
+                                     if flow_uses else None),
+                            "run": flow_runs,
+                            "shell": None,
+                            "env_collect": None})
                 key_indent = None
                 step_indent = None
                 in_steps = False
@@ -4569,10 +4657,11 @@ def check_community_files(root: Path, report: Report):
                             "uses": None, "run": [],
                             "shell": None,
                             "env_collect": None}
-                    for run in re.findall(
-                            r"run\s*:\s*['\"]([^'\"]*)"
-                            r"['\"]", line):
-                        step["run"].append(run)
+                    for quoted, bare in re.findall(
+                            r"run\s*:\s*(?:['\"]([^'\"]*)['\"]"
+                            r"|([^,}\]\n]+))", line):
+                        step["run"].append(
+                            quoted or bare.strip())
                     for use in re.findall(
                             r"uses\s*:\s*['\"]?"
                             r"([^,'\"}\]]+)", line):

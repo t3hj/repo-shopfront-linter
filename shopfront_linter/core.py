@@ -79,10 +79,10 @@ LICENCE_MARKERS = {
     # Short titles beside the full texts: a LICENSE
     # carrying only "BSD 3-Clause License", "The
     # Unlicense" or "WTFPL" read as unrecognised.
-    "BSD": "BSD 3-Clause License",
+    "BSD (3-clause title)": "BSD 3-Clause License",
     "BSD (2-clause title)": "BSD 2-Clause License",
-    "Unlicense": "The Unlicense",
-    "WTFPL": "WTFPL",
+    "Unlicense (title)": "The Unlicense",
+    "WTFPL (acronym)": "WTFPL",
 }
 
 # A short LICENSE carrying only its SPDX identifier is a

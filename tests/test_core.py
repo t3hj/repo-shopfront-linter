@@ -449,7 +449,7 @@ class CliTests(unittest.TestCase):
             disabled = lint(root, metadata=GOOD_META, today=TODAY,
                             disabled=["licence.exists",
                                       "social-preview.size"])
-            self.assertEqual(disabled.checks_run, 24)
+            self.assertEqual(disabled.checks_run, 25)
 
     def test_bogus_ihdr_fields_are_not_a_preview(self):
         with tempfile.TemporaryDirectory() as tmp:

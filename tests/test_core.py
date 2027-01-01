@@ -2334,5 +2334,48 @@ class TestOtherCiConfigsRound61(unittest.TestCase):
                     [f.check for f in report.findings], name)
 
 
+class TestGitlabAndShieldsCiBadges(unittest.TestCase):
+    def test_gitlab_dash_segment_and_other_ci_services(self):
+        from shopfront_linter.core import Report, check_badges
+        # GitLab's own badge URL carries /-/ before badges/:
+        # a correct own-repo badge was flagged as pointing
+        # at owner/repo/-, and the shields/drone/badgen/
+        # travis-api spellings of other CI services read as
+        # no build status with no wrong-repo check.
+        for url in (
+                "https://gitlab.com/me/proj/-/badges/main/"
+                "pipeline.svg",
+                "https://gitlab.com/me/proj/badges/main/"
+                "pipeline.svg",
+                "https://img.shields.io/bitbucket/pipelines/"
+                "me/proj/main",
+                "https://img.shields.io/circleci/build/github/"
+                "me/proj/main",
+                "https://img.shields.io/travis/me/proj/main",
+                "https://img.shields.io/travis/com/me/proj/main",
+                "https://img.shields.io/codecov/c/github/me/proj",
+                "https://img.shields.io/coveralls/github/me/proj",
+                "https://cloud.drone.io/api/badges/me/proj/"
+                "status.svg",
+                "https://badgen.net/github/checks/me/proj/main",
+                "https://api.travis-ci.com/me/proj.svg"):
+            report = Report("x")
+            check_badges(f"![CI]({url})", report,
+                         {"repo": "me/proj"})
+            self.assertEqual(report.findings, [], url)
+            report = Report("x")
+            check_badges(f"![CI]({url})", report,
+                         {"repo": "bob/other"})
+            self.assertIn("badges.repo",
+                          [f.check for f in report.findings], url)
+        # A static shields badge is still not build status.
+        report = Report("x")
+        check_badges(
+            "![CI](https://img.shields.io/badge/build-passing-green)",
+            report, {"repo": "me/proj"})
+        self.assertIn("badges.ci",
+                      [f.check for f in report.findings])
+
+
 if __name__ == "__main__":
     unittest.main()

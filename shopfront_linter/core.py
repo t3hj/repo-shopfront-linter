@@ -1059,6 +1059,10 @@ def _unsafe_link_reason(target: str):
         # local%68ost and 127%2e0%2e0%2e1 reached loopback
         # beside their plain spellings.
         host = unquote(parts.hostname or "").lower().rstrip(".")
+        # www. is the same host to a browser:
+        # www.putsreq.com and www.bit.ly evaded every
+        # exact-host check below.
+        host = host.removeprefix("www.")
     except ValueError:
         return None
     # An invalid port or a space in the host is a link no
@@ -1101,6 +1105,29 @@ def _unsafe_link_reason(target: str):
             or host in ("webhook.site", "requestbin.com",
                         "requestbin.net", "pipedream.net",
                         "beeceptor.com",
+                        # PostBin, PutsReq, RequestCatcher,
+                        # Hookbin, Smee, Webhook Inbox and
+                        # UltraHook are the same request
+                        # catchers; Burp Collaborator, oastify
+                        # and interact.sh are callback servers
+                        # that phone home when clicked.
+                        "postb.in", "putsreq.com",
+                        "requestcatcher.com", "hookbin.com",
+                        "smee.io", "webhookinbox.com",
+                        "ultrahook.com") \
+            or host.endswith((".burpcollaborator.net",
+                              ".oastify.com",
+                              ".interact.sh",
+                              # A Gradio share link, a Loophole
+                              # tunnel and Cloudflare's older
+                              # argotunnel domain are the same
+                              # borrowed hostname pointing at a
+                              # laptop beside ngrok's.
+                              ".gradio.live",
+                              ".loophole.site",
+                              ".loophole.cloud",
+                              ".argotunnel.com")) \
+            or host in (
                         # Mocky, ptsv2 and webhook-test are
                         # the same request-catcher endpoints.
                         "mocky.io", "ptsv2.com",
@@ -1163,6 +1190,18 @@ def _unsafe_link_reason(target: str):
         # Teams and Telegram webhook/bot URLs are posting
         # credentials in path form, like Slack/Discord.
         return "embedded credentials"
+    # A link shortener hides its destination and can be
+    # retargeted after publication: the README link text
+    # says one thing and the click goes wherever the
+    # shortener now points. A real hosting domain
+    # (workers.dev, vercel.app) stays clean.
+    if host in ("bit.ly", "tinyurl.com", "rb.gy",
+                "cutt.ly", "t.co", "goo.gl", "ow.ly",
+                "buff.ly", "is.gd", "v.gd", "tiny.cc",
+                "shorturl.at", "rebrand.ly", "bl.ink",
+                "s.id", "short.io", "x.co", "qr.ae",
+                "lnkd.in", "dlvr.it", "ift.tt"):
+        return "a link shortener that hides its destination"
     credential_text = unquote(
         "?" + parts.query + "#" + parts.fragment
         + ";" + parts.path)
@@ -1375,7 +1414,50 @@ def _unsafe_link_reason(target: str):
             r"\.keystore|\.secrets|\.api[-_]?key|"
             r"oauth2?\.json|"
             r"(?:shadow|passwd)"
-            r"(?:\.(?:bak|backup|old|save|orig))?)"
+            r"(?:\.(?:bak|backup|old|save|orig))?|"
+            # The next credential stores published beside
+            # credentials.json: a two-segment env file
+            # (.env.production.local; the .env.example
+            # template stays clean via the name gate), a
+            # tfvars JSON, a gzipped production dump, an
+            # Emacs authinfo, a Kerberos credential cache,
+            # a Solana keypair, a Bitcoin RPC cookie, the
+            # Maven/sbt/NuGet/bundle/yarn/pip/R user
+            # configs that carry registry passwords, the
+            # cloud CLI token caches (AWS SSO, gcloud,
+            # doctl, hcloud, Fly, Netlify, Supabase,
+            # Wrangler, Rancher, Helm registry), a browser
+            # Cookies/Local State store and a mail archive.
+            # Root gradle.properties/.yarnrc.yml/
+            # nuget.config/.bundle/config are committed
+            # legitimately and stay clean; only their
+            # user-level spellings are read.
+            r"\.env\.(?:local|production|prod|staging|"
+            r"development|dev|test)(?:\.[\w-]+)?|"
+            r"[^/]+\.tfvars\.json|"
+            r"(?:prod|production|users?|accounts?|"
+            r"customers?)[^/]*\.sql\.gz|"
+            r"\.authinfo(?:\.gpg)?|krb5cc_[^/]+|"
+            r"\.config/solana/id\.json|"
+            r"\.(?:bitcoin|elements)/\.cookie|"
+            r"\.m2/settings\.xml|"
+            r"\.gradle/gradle\.properties|"
+            r"\.sbt/\.credentials|"
+            r"\.nuget/[^/]+/nuget\.config|"
+            r"\.config/pip/pip\.conf|\.pip/pip\.conf|"
+            r"\.renviron|"
+            r"\.aws/(?:sso|cli)/cache/[^/]+\.json|"
+            r"\.config/gcloud/access_tokens\.db|"
+            r"\.config/doctl/config\.yaml|"
+            r"\.config/hcloud/cli\.toml|"
+            r"\.fly/config\.yml|"
+            r"\.config/netlify/config\.json|"
+            r"\.supabase/access-token|"
+            r"\.config/\.wrangler/config/[^/]+\.toml|"
+            r"\.rancher/cli2\.json|"
+            r"\.config/helm/registry/config\.json|"
+            r"cookies|local state|"
+            r"[^/]+\.(?:pst|ost|mbox))"
             # A trailing slash, a matrix parameter or a
             # NUL suffix is the same file to the server
             # that serves it: /.env/, /.env;.png and

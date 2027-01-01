@@ -4278,7 +4278,8 @@ class TestFlowJobsAndLoopBodies(unittest.TestCase):
                 "PSF License\n",
                 "zlib/libpng license\n",
                 "Creative Commons Zero\n",
-                "CDDL\n"):
+                "CDDL\n",
+                "Common Public License\n"):
             with tempfile.TemporaryDirectory() as tmp:
                 make_repo(tmp, licence=licence)
                 report = lint(tmp, today=TODAY)
@@ -4287,12 +4288,10 @@ class TestFlowJobsAndLoopBodies(unittest.TestCase):
                     {finding.check
                      for finding in report.findings},
                     licence)
-        # A denied short title is still denied, and the
-        # Common Public License stays unrecognised.
+        # A denied short title is still denied.
         for licence in (
                 "Not the X11 License. "
-                "All rights reserved.\n",
-                "Common Public License\n"):
+                "All rights reserved.\n",):
             with tempfile.TemporaryDirectory() as tmp:
                 make_repo(tmp, licence=licence)
                 report = lint(tmp, today=TODAY)

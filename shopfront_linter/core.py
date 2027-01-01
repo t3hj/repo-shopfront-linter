@@ -2233,8 +2233,15 @@ def check_licence(root: Path, report: Report, today: date,
     for line in text.splitlines():
         if ("copyright" in line.lower() or "©" in line
                 or "(c)" in line.lower()) and re.search(
+                    # TODO/XXX/TBD/changeme holders and a
+                    # bracketed [year] are the same
+                    # unfinished template beside
+                    # "Your Name".
                     r"(?i)\b(?:your name|your_name|full ?name|"
-                    r"name here|holder name)\b"
+                    r"name here|holder name|todo|tbd|xxx+|"
+                    r"changeme|change me|insert name)\b"
+                    r"|\[(?:year|yyyy|name|holder)\]"
+                    r"|<\s*(?:year|yyyy)\s*>"
                     r"|<(?:(?!<)[^>]){0,2000}name(?:(?!<)[^>]){0,2000}>|\[[^\]]{0,500}name[^\]]{0,500}\]",
                     line):
             report.add(

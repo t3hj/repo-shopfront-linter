@@ -1981,7 +1981,7 @@ def check_licence(root: Path, report: Report, today: date,
         # "License: GPL-3.0" field all scored as agreeing
         # with an MIT LICENSE file, because only the
         # unversioned family name was read.
-        claim = re.search(
+        claim_pattern = (
             r"(?i)\b(mit|apache|gpl|lgpl|agpl|bsd|isc|"
             r"unlicense|mpl|cc0|zlib)"
             r"(?:[- ]?v?\d+(?:\.\d+)?(?:[- ]clause)?)?"
@@ -1996,8 +1996,18 @@ def check_licence(root: Path, report: Report, today: date,
             r"|(?m:^\s*#{0,6}\s*licen[cs]e\s*(?::|\n)"
             r"\s*(mit|apache|gpl|lgpl|agpl|bsd|isc|"
             r"unlicense|mpl|cc0|zlib)"
-            r"(?:[- ]?v?\d+(?:\.\d+)?)?\b)",
-            _strip_html_comments(readme_text))
+            r"(?:[- ]?v?\d+(?:\.\d+)?)?\b)")
+        readme_claim_text = _strip_html_comments(
+            readme_text)
+        # Every claim, not just the first: "Dual-licensed
+        # under MIT or Apache-2.0" over a lone MIT file
+        # read as agreeing because the MIT half matched
+        # and the Apache half was never read, and a
+        # second contradicting claim after a correct
+        # first one was the same hole. The "or/and X"
+        # continuation of a claim is a claim too.
+        claim_matches = list(re.finditer(
+            claim_pattern, readme_claim_text))
         # A static licence badge is the same claim in
         # picture form: /badge/license-GPL--3.0-blue over
         # an MIT LICENSE file scored as agreeing, because
@@ -2010,11 +2020,32 @@ def check_licence(root: Path, report: Report, today: date,
             r"(mit|apache|gpl|lgpl|agpl|bsd|isc|"
             r"unlicense|mpl|cc0|zlib)\b",
             _strip_html_comments(readme_text))
-        claims = [found for found in (claim, badge) if found]
-        for claim in claims:
-            claimed = next(
-                group for group in claim.groups() if group)
-            claimed = claimed.lower()
+        claimed_names = []
+        for found in claim_matches:
+            claimed_names.append(next(
+                group for group in found.groups() if group))
+            tail = readme_claim_text[found.end():
+                                     found.end() + 60]
+            continuation = re.match(
+                r"(?i)(?:[- ]?\d+(?:\.\d+)?)?\s*"
+                r"(?:or|and)\s+(?:the\s+)?"
+                r"(mit|apache|gpl|lgpl|agpl|bsd|isc|"
+                r"unlicense|mpl|cc0|zlib)\b", tail)
+            if continuation:
+                claimed_names.append(
+                    continuation.group(1))
+        if badge:
+            claimed_names.append(badge.group(1))
+        # A dual-licensed repo carries both files: the
+        # claim agrees when any licence file in the
+        # checkout reads as the claimed family, not only
+        # the first recognised candidate.
+        all_recognised = set(recognised)
+        for candidate in candidates:
+            all_recognised.update(_licence_recognised(
+                _read(candidate)))
+        for claimed in dict.fromkeys(
+                name.lower() for name in claimed_names):
             if claimed.startswith("gnu lesser"):
                 claimed = "gnu lesser general public"
             elif claimed.startswith("gnu affero"):
@@ -2022,10 +2053,10 @@ def check_licence(root: Path, report: Report, today: date,
             elif claimed.startswith("gnu"):
                 claimed = "gnu general public"
             present = {name.split(" (")[0]
-                       for name in recognised}
+                       for name in all_recognised}
             present.update(
                 name[5:].split("-")[0].upper()
-                for name in recognised
+                for name in all_recognised
                 if name.startswith("SPDX "))
             if not claim_families.get(claimed, set()) & present:
                 report.add(

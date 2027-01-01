@@ -2811,6 +2811,11 @@ def check_community_files(root: Path, report: Report):
     workflow_dir = root / ".github" / "workflows"
     def _has_jobs(path):
         text = _read(path)
+        # Tab indentation is invalid YAML and GitHub
+        # rejects the workflow outright; the line reader
+        # below counted its jobs and steps as CI present.
+        if re.search(r"(?m)^[ ]*\t", text):
+            return False
         # A workflow with jobs but no trigger never runs:
         # GitHub rejects a file with no "on:", and "on: []"
         # is the same empty promise. It passed as CI
@@ -2894,7 +2899,23 @@ def check_community_files(root: Path, report: Report):
         # mapping with a job in it runs that job.
         if re.search(r"(?m)^jobs\s*:\s*\{\s*[^}\s]",
                      text):
-            return True
+            # Flow form is still a job that must do
+            # something: {steps: [{run: 'true'}]} and a
+            # checkout-only flow job are CI theatre.
+            runs = re.findall(
+                r"run\s*:\s*['\"]([^'\"]*)['\"]", text)
+            uses = re.findall(
+                r"uses\s*:\s*['\"]?([^,'\"}\]]+)", text)
+            if re.search(r"continue-on-error\s*:\s*true",
+                         text):
+                return False
+            return any(
+                not re.fullmatch(
+                    r"\s*(?:echo\b.*|printf\b.*|true|:|"
+                    r"exit\s+0)\s*", run)
+                for run in runs) or any(
+                    "actions/checkout" not in use
+                    for use in uses)
         match = re.search(r"(?m)^jobs\s*:\s*(\{\})?\s*(?:#.*)?$",
                           text)
         if not match or match.group(1):
@@ -2908,9 +2929,43 @@ def check_community_files(root: Path, report: Report):
         # GitHub, steps: [] runs nothing, and a reusable
         # workflow call to a local file that is not in the
         # checkout is rejected too; each counted as CI.
+        # A job whose only steps check out the code or
+        # echo, a job or step that cannot fail
+        # (continue-on-error), a disabled only step and
+        # a job with no runs-on are CI theatre: the badge
+        # goes green and nothing was tested. Each counted
+        # as CI present beside a real test job.
         jobs = []
         job_indent = None
         key_indent = None
+        step_indent = None
+        in_steps = False
+        run_block_indent = None
+
+        def _step_key(step, text):
+            pair = re.match(
+                r"\s*(run|uses|if|continue-on-error|name)"
+                r"\s*:\s*(.*?)\s*$", text)
+            if not pair:
+                return
+            key, value = pair.group(1), pair.group(2)
+            value = value.strip("\"'")
+            if key == "run":
+                if value in ("|", ">", "|-", ">-", "|+",
+                             ">+"):
+                    step["run_block"] = True
+                elif value:
+                    step["run"].append(value)
+            elif key == "uses":
+                step["uses"] = value
+            elif key == "if" and re.fullmatch(
+                    r"(?:false|0|\$\{\{\s*(?:false|0)"
+                    r"\s*\}\})", value):
+                step["off"] = True
+            elif key == "continue-on-error" and \
+                    value.lower() == "true":
+                step["coe"] = True
+
         for line in rest.splitlines():
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
@@ -2922,43 +2977,123 @@ def check_community_files(root: Path, report: Report):
             if indent == job_indent and re.match(
                     r"\s*[\w-]+\s*:", line):
                 jobs.append({"off": False, "steps": False,
-                             "uses": None})
+                             "uses": None, "runs_on": False,
+                             "coe": False, "step_list": []})
                 key_indent = None
+                step_indent = None
+                in_steps = False
+                run_block_indent = None
                 continue
             if not jobs or indent <= job_indent:
                 continue
+            job = jobs[-1]
             if key_indent is None:
                 key_indent = indent
+            if run_block_indent is not None and \
+                    indent > run_block_indent and \
+                    job["step_list"]:
+                job["step_list"][-1]["run"].append(
+                    line.strip())
+                continue
+            run_block_indent = None
             if indent == key_indent:
-                if jobs[-1]["steps"] == "pending" and \
+                in_steps = False
+                if job["steps"] == "pending" and \
                         re.match(r"\s*-\s", line):
-                    jobs[-1]["steps"] = True
+                    job["steps"] = True
+                    in_steps = True
+                    step_indent = indent
                 elif re.match(
                         r"\s*if\s*:\s*(?:false|0|"
                         r"\$\{\{\s*(?:false|0)\s*\}\})"
                         r"\s*(?:#.*)?$", line):
-                    jobs[-1]["off"] = True
+                    job["off"] = True
                 elif re.match(
                         r"\s*steps\s*:\s*\[\s*[^\]\s]",
                         line):
-                    jobs[-1]["steps"] = True
+                    job["steps"] = True
+                    # Flow steps on the steps line itself:
+                    # [{run: pytest}] / [{uses: ...}].
+                    step = {"off": False, "coe": False,
+                            "uses": None, "run": []}
+                    for run in re.findall(
+                            r"run\s*:\s*['\"]([^'\"]*)"
+                            r"['\"]", line):
+                        step["run"].append(run)
+                    for use in re.findall(
+                            r"uses\s*:\s*['\"]?"
+                            r"([^,'\"}\]]+)", line):
+                        if "actions/checkout" not in use:
+                            step["uses"] = use
+                    if re.search(
+                            r"continue-on-error\s*:\s*true",
+                            line):
+                        step["coe"] = True
+                    job["step_list"].append(step)
                 elif re.match(
                         r"\s*steps\s*:\s*(?:#.*)?$", line):
-                    jobs[-1]["steps"] = "pending"
+                    job["steps"] = "pending"
+                    in_steps = True
+                if re.match(r"\s*runs-on\s*:\s*\S", line):
+                    job["runs_on"] = True
+                if re.match(
+                        r"\s*continue-on-error\s*:\s*true"
+                        r"\s*(?:#.*)?$", line):
+                    job["coe"] = True
                 uses = re.match(
                     r"\s*uses\s*:\s*(\S+)", line)
                 if uses:
-                    jobs[-1]["uses"] = uses.group(1).strip(
+                    job["uses"] = uses.group(1).strip(
                         "\"'")
-            elif jobs[-1]["steps"] == "pending" and \
-                    indent > key_indent and re.match(
-                        r"\s*-\s", line):
-                jobs[-1]["steps"] = True
+                continue
+            if indent > key_indent and in_steps:
+                item = re.match(r"\s*-\s+(.*)$", line)
+                if item and (step_indent is None or
+                             indent == step_indent):
+                    step_indent = indent
+                    job["steps"] = True
+                    step = {"off": False, "coe": False,
+                            "uses": None, "run": []}
+                    job["step_list"].append(step)
+                    _step_key(step, item.group(1))
+                    if step.pop("run_block", False):
+                        run_block_indent = indent
+                    continue
+                if job["step_list"]:
+                    step = job["step_list"][-1]
+                    _step_key(step, line.strip())
+                    if step.pop("run_block", False):
+                        run_block_indent = indent
+
+        def _meaningful(step):
+            if step["off"] or step["coe"]:
+                return False
+            if step["uses"] and \
+                    "actions/checkout" not in step["uses"]:
+                return True
+            for script in step["run"]:
+                for part in re.split(
+                        r"&&|\|\||;|\n", script):
+                    part = part.strip()
+                    if part and not re.fullmatch(
+                            r"(?:echo\b.*|printf\b.*|true"
+                            r"|:|exit\s+0|pwd)", part):
+                        return True
+            return False
+
         def _runnable(job):
-            if job["off"]:
+            if job["off"] or job["coe"]:
                 return False
             if job["steps"] is True:
-                return True
+                # No runs-on is rejected by GitHub; a
+                # step list nobody parsed (an exotic
+                # shape) keeps the old benefit of doubt.
+                if not job["runs_on"]:
+                    return False
+                if not job["step_list"]:
+                    return True
+                return any(_meaningful(step)
+                           for step in job["step_list"])
             uses = job["uses"]
             if not uses:
                 return False

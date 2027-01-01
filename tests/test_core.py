@@ -897,7 +897,7 @@ class TestLintInputsRound33(unittest.TestCase):
             (workflows / "ci.yml").write_text(
                 "on: [push]\n"
                 "jobs: {build: {runs-on: ubuntu-latest, "
-                "steps: [{run: 'true'}]}}\n")
+                "steps: [{run: 'pytest'}]}}\n")
             report = lint(root)
             self.assertNotIn(
                 "community.ci",
@@ -2916,6 +2916,54 @@ class TestSpacedAttrsNeuteredCiAndHomePaths(unittest.TestCase):
                 "readme.placeholder",
                 self._checks(base + extra + "\n"), extra)
 
+
+
+class TestCiTheatre(unittest.TestCase):
+    def _ci(self, workflow):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            (root / ".github" / "workflows" / "ci.yml"
+             ).write_text(workflow)
+            report = lint(root, metadata=GOOD_META,
+                          today=TODAY)
+            return "community.ci" in {
+                f.check for f in report.findings}
+
+    def test_theatre_workflows_are_not_ci(self):
+        head = ("name: CI\non: [push]\njobs:\n  t:\n"
+                "    runs-on: ubuntu-latest\n")
+        for workflow in (
+                head + "    steps:\n      - run: echo hi\n",
+                head + "    steps:\n"
+                "      - uses: actions/checkout@v4\n",
+                head + "    steps:\n      - run: 'true'\n",
+                head + "    continue-on-error: true\n"
+                "    steps:\n      - run: pytest\n",
+                head + "    steps:\n      - run: pytest\n"
+                "        if: false\n",
+                head + "    steps:\n      - run: pytest\n"
+                "        continue-on-error: true\n",
+                "name: CI\non: [push]\njobs:\n  t:\n"
+                "    steps:\n      - run: pytest\n",
+                "name: CI\non: [push]\njobs:\n\tt:\n"
+                "\t\truns-on: ubuntu-latest\n"
+                "\t\tsteps:\n\t\t\t- run: pytest\n"):
+            self.assertTrue(self._ci(workflow), workflow)
+
+    def test_real_workflows_still_count(self):
+        head = ("name: CI\non: [push]\njobs:\n  t:\n"
+                "    runs-on: ubuntu-latest\n")
+        for workflow in (
+                head + "    steps:\n"
+                "      - uses: actions/checkout@v4\n"
+                "      - run: pytest\n",
+                head + "    steps:\n      - run: |\n"
+                "          echo start\n"
+                "          pytest -q\n",
+                head + "    steps:\n"
+                "      - uses: actions/setup-python@v5\n"
+                "      - run: pytest\n"):
+            self.assertFalse(self._ci(workflow), workflow)
 
 if __name__ == "__main__":
     unittest.main()

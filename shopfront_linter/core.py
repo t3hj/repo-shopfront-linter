@@ -932,10 +932,18 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                 # in the sidebar unflagged.
                 r"private[_-]?token|api[_-]?secret|"
                 r"encryption[_-]?password|authorization|"
-                r"cookie|mfa|x[_-]?auth[_-]?token)=",
+                r"cookie|mfa|x[_-]?auth[_-]?token|"
+                # CSRF/session-cookie/SAML/HMAC spellings
+                # publish the same credential in the sidebar.
+                r"csrf|xsrf|session[_-]?cookie|"
+                r"auth[_-]?cookie|ticket|samlresponse|"
+                r"oauth[_-]?verifier|hmac|salt|appkey|"
+                r"consumerkey|dbpass|"
+                r"sharedaccesssignature|remember[_-]?me|"
+                r"sso|verifier)=",
                 credential_text) or re.search(
                 r"[?&#;/][a-z][a-z0-9]*"
-                r"(?:Password|Secret|Token)=",
+                r"(?:Password|Secret|Token|Cookie|Pass|Key)=",
                 credential_text):
             # A credential in the query is published in the
             # sidebar exactly like user:password@.

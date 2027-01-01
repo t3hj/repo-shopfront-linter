@@ -1091,6 +1091,23 @@ class TestLicenceYearFormsRound35(unittest.TestCase):
                     "licence.year",
                     [f.check for f in report.findings], licence)
 
+class TestMoreHomepageCredentialNames(unittest.TestCase):
+    def test_csrf_cookie_and_saml_names_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            for key in ("csrf", "xsrf", "session_cookie",
+                        "auth_cookie", "sessionCookie",
+                        "ticket", "samlResponse",
+                        "oauth_verifier", "hmac", "salt",
+                        "appKey", "consumerKey", "dbPass",
+                        "sharedAccessSignature"):
+                meta = dict(GOOD_META,
+                            homepage=f"https://proj.dev/?{key}=x")
+                report = lint(root, metadata=meta, today=TODAY)
+                self.assertIn(
+                    "metadata.homepage",
+                    [f.check for f in report.findings], key)
+
 
 if __name__ == "__main__":
     unittest.main()

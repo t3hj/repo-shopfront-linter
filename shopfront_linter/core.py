@@ -2425,6 +2425,32 @@ def check_badges(readme_text: str, report: Report, metadata: dict,
             r"""(https?://[^"']{1,2000})["']""",
             readme_text, re.I):
         badge_links[image] = link
+    # Alt text is a claim a screen reader (and a visitor
+    # whose image fails to load) believes: keep it beside
+    # its image so "tests passing" over a static python
+    # badge can be read against the image behind it.
+    badge_alts = {}
+    for alt, url in re.findall(
+            r"!\[([^\]]{0,500})\]\(<?(https?://[^)>\s]{1,2000})",
+            readme_text, re.I):
+        badge_alts.setdefault(url, []).append(alt)
+    for alt, label in re.findall(
+            r"!\[([^\]]{0,500})\]\[([^\]]{0,500})\]",
+            readme_text):
+        url = definitions.get((label or alt).strip().lower())
+        if url:
+            badge_alts.setdefault(url, []).append(alt)
+    for tag in re.findall(r"<img\b[^>]{0,2000}>",
+                          readme_text, re.I):
+        src = re.search(
+            r"""\ssrc\s*=\s*["'](https?://[^"']{1,2000})["']""",
+            tag, re.I)
+        alt = re.search(
+            r"""\salt\s*=\s*(?:"([^"]*)"|'([^']*)')""",
+            tag, re.I)
+        if src and alt:
+            badge_alts.setdefault(src.group(1), []).append(
+                alt.group(1) or alt.group(2) or "")
     repo = _normalise_repo(metadata.get("repo") or "")
     ci_hosts = {"github.com", "img.shields.io", "codecov.io",
                 "circleci.com", "dl.circleci.com",
@@ -2843,18 +2869,40 @@ def check_badges(readme_text: str, report: Report, metadata: dict,
                 .replace("_", " ").strip().lower()
             message = static[1].replace("--", "-") \
                 .replace("_", " ").strip().lower()
+            label = label.strip(" :.")
             measured = {
                 "build", "tests", "test", "ci", "coverage",
                 "codecov", "coveralls", "downloads",
                 "download", "stars", "forks", "issues",
                 "checks", "pipeline", "actions", "workflow",
-                "pull requests", "prs"}
+                "pull requests", "prs", "test results",
+                "test result", "build status", "ci status",
+                "test status", "coverage status",
+                "code coverage", "unit tests"}
             result = re.fullmatch(
                 r"passing|passed|failing|failed|success|"
                 r"successful|green|ok|\d+(?:\.\d+)?\s*%|"
                 r"\d+(?:\.\d+)?[km]?(?:\+|/month|/day)?|"
-                r"\d+/\d+", message)
-            if label in measured and result:
+                r"\d+/\d+|\u2713|\u2714|"
+                r"(?:all|\d+)\s+(?:passing|passed|tests?|"
+                r"checks?)", message)
+            # The claim can sit in the label with only a
+            # colour behind it: coverage_100%-brightgreen
+            # is a two-segment badge whose message is the
+            # colour, so the label/message split above
+            # read no measurement at all.
+            colours = {
+                "brightgreen", "green", "yellowgreen",
+                "yellow", "orange", "red", "blue",
+                "lightgrey", "lightgray", "grey", "gray",
+                "success", "important", "critical",
+                "informational", "inactive"}
+            label_claim = message in colours and re.search(
+                r"\b(?:tests?|build|ci|coverage|checks?|"
+                r"downloads?|stars?)\b[^a-z0-9]{0,3}"
+                r"(?:\d|passing|passed|\u2713|\u2714)",
+                label)
+            if (label in measured and result) or label_claim:
                 report.add(
                     "badges.ci", "warning",
                     f"Static badge claims {label} "
@@ -2862,6 +2910,40 @@ def check_badges(readme_text: str, report: Report, metadata: dict,
                     "behind it",
                     "Use the live CI/coverage badge, or "
                     "drop the static claim.")
+        # Alt text claiming a result the image does not
+        # show is the same fake in words: "tests passing"
+        # or "coverage 100%" over a static python badge
+        # scored clean beside a real CI badge. A live CI
+        # or dynamic metric badge behind the alt text
+        # backs the claim; a plain "CI" or "tests" alt
+        # claims nothing and stays.
+        dynamic = re.match(
+            r"/(?:github|gitlab|pypi|npm|docker|crates|"
+            r"gem|nuget|homebrew|conda)/", path, re.I)
+        if not badge_is_ci and not dynamic:
+            for alt in badge_alts.get(url, []):
+                claim = alt.strip().lower()
+                if re.search(
+                        r"\b(?:tests?|build|ci|coverage|"
+                        r"checks?|pipeline|actions)\b"
+                        r"[^\]]*?\b(?:passing|passed|"
+                        r"failing|failed|success|"
+                        r"\d+(?:\.\d+)?\s*%)"
+                        r"|\b(?:passing|passed|"
+                        r"\d+(?:\.\d+)?\s*%)\s+"
+                        r"(?:tests?|build|coverage|checks?)\b"
+                        r"|\b\d+(?:\.\d+)?[km]?\+?\s*"
+                        r"(?:stars?|forks?|downloads?)\b"
+                        r"|\b(?:stars?|downloads?)\s*[:\-]?\s*"
+                        r"\d", claim):
+                    report.add(
+                        "badges.ci", "warning",
+                        f"Badge alt text claims "
+                        f"{alt.strip()!r} with no live "
+                        "service behind it",
+                        "Use the live CI/coverage badge, "
+                        "or drop the alt-text claim.")
+                    break
         # The click target is part of the claim: an
         # own-repository badge linking to another
         # repository's actions page passed in silence.

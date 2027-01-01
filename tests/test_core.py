@@ -467,11 +467,11 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp)
             report = lint(root, metadata=GOOD_META, today=TODAY)
-            self.assertEqual(report.checks_run, 30)
+            self.assertEqual(report.checks_run, 31)
             disabled = lint(root, metadata=GOOD_META, today=TODAY,
                             disabled=["licence.exists",
                                       "social-preview.size"])
-            self.assertEqual(disabled.checks_run, 28)
+            self.assertEqual(disabled.checks_run, 29)
 
     def test_bogus_ihdr_fields_are_not_a_preview(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -3232,6 +3232,159 @@ class TestRound70AltTextAndEchoCi(unittest.TestCase):
             report = self._lint(mutate)
             self.assertNotIn("community.ci",
                              self.checks(report))
+
+
+class TestRound71NeverRunsCi(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def _lint(self, mutate=None, readme=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp, readme=readme) \
+                if readme else make_repo(tmp)
+            if mutate:
+                mutate(root)
+            return lint(root, metadata=GOOD_META, today=TODAY)
+
+    def _workflow(self, script, trigger="[push]",
+                  extra_job=""):
+        def mutate(root):
+            (root / ".github/workflows/ci.yml").write_text(
+                "name: CI\non: " + trigger + "\njobs:\n"
+                "  test:\n" + extra_job
+                + "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: " + script + "\n")
+        return mutate
+
+    def test_script_theatre_does_not_count_as_ci(self):
+        # Exit-first, if-without-a-failing-branch,
+        # backgrounded, colon-argument, exec-noop,
+        # one-line set +e and version-only scripts all
+        # scored 99/100: the step cannot go red however
+        # broken the code is.
+        for script in (
+                "exit 0; pytest",
+                "|\n          exit 0\n          pytest",
+                "if pytest; then echo ok; fi",
+                "if pytest; then echo ok; else echo bad; fi",
+                "|\n          if pytest; then\n"
+                "            echo ok\n          fi",
+                "pytest & echo done",
+                "pytest &",
+                "pytest & wait",
+                ": pytest",
+                "true pytest",
+                "exec echo hi",
+                "set +e; pytest; echo done",
+                "node --version",
+                "python --version",
+                "command -v pytest",
+                "which pytest"):
+            report = self._lint(self._workflow(script))
+            self.assertIn("community.ci",
+                          self.checks(report), script)
+        for script in (
+                "pytest",
+                "pytest; exit 0",
+                "pytest && echo ok",
+                "echo ok && pytest",
+                "true && pytest",
+                "pytest & wait $!",
+                "if pytest; then echo ok; else exit 1; fi"):
+            report = self._lint(self._workflow(script))
+            self.assertNotIn("community.ci",
+                             self.checks(report), script)
+
+    def test_never_firing_triggers_and_empty_matrix(self):
+        # Tags-only pushes gate no change, a paths filter
+        # naming files the checkout does not hold never
+        # fires, and an empty matrix spawns no job; each
+        # scored 99/100 beside a green badge.
+        for mutate in (
+                self._workflow(
+                    "pytest",
+                    "\n  push:\n    tags: ['v*']"),
+                self._workflow(
+                    "pytest", "{push: {tags: ['v*']}}"),
+                self._workflow(
+                    "pytest",
+                    "\n  push:\n    paths: ['nope/**']"),
+                self._workflow(
+                    "pytest",
+                    "\n  pull_request:\n"
+                    "    paths:\n      - 'nope/**'"),
+                self._workflow(
+                    "pytest", extra_job=(
+                        "    strategy:\n      matrix:\n"
+                        "        python: []\n")),
+                self._workflow(
+                    "pytest", extra_job=(
+                        "    strategy:\n      matrix:\n"
+                        "        include: []\n")),
+                self._workflow(
+                    "pytest", extra_job=(
+                        "    strategy:\n      matrix:\n"
+                        "        python:\n"))):
+            report = self._lint(mutate)
+            self.assertIn("community.ci",
+                          self.checks(report))
+        for mutate in (
+                self._workflow(
+                    "pytest",
+                    "\n  push:\n    tags: ['v*']\n"
+                    "    branches: [main]"),
+                self._workflow(
+                    "pytest",
+                    "\n  push:\n    tags: ['v*']\n"
+                    "  pull_request:"),
+                self._workflow(
+                    "pytest",
+                    "\n  push:\n    paths: ['docs/**']"),
+                self._workflow(
+                    "pytest", extra_job=(
+                        "    strategy:\n      matrix:\n"
+                        "        python: ['3.12']\n"))):
+            report = self._lint(mutate)
+            self.assertNotIn("community.ci",
+                             self.checks(report))
+
+    def test_versioned_licence_claims_and_install_name(self):
+        # Versioned licence claims scored as agreeing
+        # with an MIT LICENSE file, and an install
+        # command naming another package scored as a
+        # tidy shopfront.
+        for claim in (
+                "GPL-3.0 licensed.", "Apache-2.0 licensed.",
+                "GPLv3 licensed.", "BSD-3-Clause licensed.",
+                "License: GPL-3.0",
+                "Released under the GPLv3."):
+            report = self._lint(readme=GOOD_README.replace(
+                "MIT licensed.", claim))
+            self.assertIn("licence.mismatch",
+                          self.checks(report), claim)
+        report = self._lint(readme=GOOD_README)
+        self.assertNotIn("licence.mismatch",
+                         self.checks(report))
+
+        def named(root):
+            (root / "pyproject.toml").write_text(
+                '[project]\nname = "widget"\n'
+                'version = "1.2.3"\n'
+                'description = "Tidy tables"\n')
+        report = self._lint(
+            named, readme=GOOD_README.replace(
+                "pip install widget",
+                "pip install other-pkg"))
+        self.assertIn("readme.install-name",
+                      self.checks(report))
+        for install in ("pip install widget",
+                        "pip install widget[extra]",
+                        "pip install -r requirements.txt"):
+            report = self._lint(
+                named, readme=GOOD_README.replace(
+                    "pip install widget", install))
+            self.assertNotIn("readme.install-name",
+                             self.checks(report), install)
 
 
 if __name__ == "__main__":

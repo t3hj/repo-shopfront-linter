@@ -872,6 +872,25 @@ def check_readme(root: Path, report: Report, today: date):
         if re.search(pattern, prose, re.I):
             report.add("readme.placeholder", "warning", label,
                        "Finish it or remove the claim.")
+    # A home-directory path naming a real username
+    # (/home/tehj/..., C:\Users\tehj\...) publishes who
+    # the author is on their own machine, in prose or in
+    # a fenced example a visitor copies; only the
+    # placeholder and shared-account spellings are
+    # documentation. Scanned in the full text, comments
+    # aside, because the fenced install block is where
+    # the path usually sits.
+    if re.search(
+            r"(?:/home/|/Users/|[A-Za-z]:[\\/]Users[\\/])"
+            r"(?!(?:user|username|your[-_]?name|you|name|"
+            r"admin|administrator|runner|shared|public|"
+            r"default|linuxbrew|pi|ubuntu|debian|root|"
+            r"home|me|owner)\b)[A-Za-z][\w.-]*",
+            _strip_html_comments(text), re.I):
+        report.add(
+            "readme.placeholder", "warning",
+            "Home-directory path names a real username",
+            "Replace it with ~ or a placeholder path.")
     # Images without alt text read as nothing to screen readers and
     # as a broken icon when the image fails to load. Quoted in
     # code, an image or link is an example being documented, not

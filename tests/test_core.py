@@ -4191,5 +4191,38 @@ class TestFlowJobsAndLoopBodies(unittest.TestCase):
                 self.checks(self._lint(trigger + job)),
                 trigger)
 
+    def test_negated_licence_marker_is_not_the_licence(self):
+        # A marker named only to deny it read as that
+        # licence and passed every licence check.
+        for licence in (
+                "This is NOT the MIT License. "
+                "All rights reserved. Proprietary software.\n",
+                "Formerly released under the MIT License; "
+                "now proprietary, all rights reserved.\n",
+                "MIT License no longer applies. "
+                "All rights reserved.\n",
+                "The MIT License has been revoked.\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                make_repo(tmp, licence=licence)
+                report = lint(tmp, today=TODAY)
+                self.assertIn(
+                    "licence.recognised",
+                    {finding.check
+                     for finding in report.findings},
+                    licence)
+        # The replacement licence in a relicensing note,
+        # and a plain grant, still count.
+        for licence in (
+                "Formerly MIT License, now Apache License.\n",
+                MIT):
+            with tempfile.TemporaryDirectory() as tmp:
+                make_repo(tmp, licence=licence)
+                report = lint(tmp, today=TODAY)
+                self.assertNotIn(
+                    "licence.recognised",
+                    {finding.check
+                     for finding in report.findings},
+                    licence)
+
 if __name__ == "__main__":
     unittest.main()

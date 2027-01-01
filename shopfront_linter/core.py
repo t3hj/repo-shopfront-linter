@@ -1083,9 +1083,12 @@ def _unsafe_link_reason(target: str):
             r"staging|development|dev|test|backup|bak|old|"
             r"save|swp|orig))?|\.git/"
             r"(?:config|credentials)|\.aws/credentials|"
-            r"\.netrc|\.git-credentials|wp-config\.php|"
+            r"\.netrc|_netrc|\.git-credentials|wp-config\.php|"
+            # A security-key private key (id_ed25519_sk)
+            # published beside id_ed25519; the .pub form
+            # stays clean via the end anchor below.
             r"id_(?:rsa|dsa|ecdsa|"
-            r"ed25519)|[^/]+\.(?:pem|key|p12|pfx|ppk|kdbx|"
+            r"ed25519)(?:_sk)?|[^/]+\.(?:pem|key|p12|pfx|ppk|kdbx|"
             r"keystore|jks|p8)|"
             r"[^/]*credentials\.json|"
             r"credentials\.tfrc\.json|"
@@ -1136,7 +1139,32 @@ def _unsafe_link_reason(target: str):
             r"credentials\.(?:yml|yaml|toml)|"
             r"firebase-adminsdk[^/]*\.json|"
             r"\.talos/config|kubeconfig\.(?:yml|yaml)|"
-            r"\.git/index|\.svn/entries|\.hg/hgrc)"
+            r"\.git/index|\.svn/entries|\.hg/hgrc|"
+            # The same stores under their other names: a
+            # credentials.ini/.txt, an auth.yaml, a
+            # tokens/api-keys JSON, the gem/cargo/glab/
+            # rclone credential files, a Docker config
+            # under .config, a Terraform plan, a GnuPG
+            # secret ring, an age key, a passwords/secrets
+            # text file, a deploy/private key with no
+            # extension and an .env~ editor backup all
+            # published beside credentials.json. The
+            # .env.example/.dist templates stay clean.
+            r"credentials\.(?:ini|cfg|conf|txt)|"
+            r"auth\.(?:yml|yaml|toml)|"
+            r"(?:tokens?|api[-_]?keys?|private[-_]?keys?)"
+            r"\.json|\.gem/credentials|"
+            r"\.cargo/credentials(?:\.toml)?|"
+            r"(?:\.config/|\.)?glab-cli/config\.yml|"
+            r"(?:\.config/rclone/)?rclone\.conf|"
+            r"\.config/docker/config\.json|"
+            r"\.mylogin\.cnf|"
+            r"[^/]+\.tfplan|secring\.gpg|"
+            r"\.age/key\.txt|age-key\.txt|"
+            r"(?:passwords?|secrets?|tokens?)\.txt|"
+            r"(?:deploy[-_]?key|private[-_]?key|"
+            r"insecure[-_]?private[-_]?key|api[-_]?key)"
+            r"(?:\.txt)?|\.env~)"
             # A trailing slash, a matrix parameter or a
             # NUL suffix is the same file to the server
             # that serves it: /.env/, /.env;.png and

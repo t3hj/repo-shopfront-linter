@@ -1767,6 +1767,34 @@ class TestReadmeConnectionStrings(unittest.TestCase):
                 "metadata.homepage",
                 [f.check for f in report.findings])
 
+    def test_security_key_and_named_credential_files_flagged(self):
+        # id_ed25519_sk, credentials.ini,
+        # tokens.json, the gem/cargo/glab/rclone stores, a
+        # Terraform plan, a secret ring, an age key, a
+        # passwords.txt, an extensionless deploy key and
+        # an .env~ backup published beside credentials.json.
+        from shopfront_linter.core import _unsafe_link_reason
+        for name in (
+                "id_ed25519_sk", ".ssh/id_ecdsa_sk",
+                ".config/docker/config.json",
+                "credentials.ini", "credentials.txt",
+                "auth.yaml", "tokens.json", "api-keys.json",
+                ".gem/credentials", ".cargo/credentials",
+                ".glab-cli/config.yml", "rclone.conf",
+                ".mylogin.cnf", "plan.tfplan", "secring.gpg",
+                ".age/key.txt", "passwords.txt",
+                "secrets.txt", "deploy_key", "private_key",
+                "insecure_private_key", "api-key.txt",
+                ".env~", "_netrc"):
+            self.assertIsNotNone(_unsafe_link_reason(
+                "https://example.org/" + name), name)
+        for name in (".env.example", ".env.dist",
+                     "id_ed25519_sk.pub", "id_rsa.pub",
+                     "tls.crt", "settings.py",
+                     "secrets.yml.example"):
+            self.assertIsNone(_unsafe_link_reason(
+                "https://example.org/" + name), name)
+
     def test_more_tunnels_and_credential_files_flagged(self):
         # ngrok's other domains, Cloudflare/localhost.run
         # and friends are the same borrowed hostname, and a

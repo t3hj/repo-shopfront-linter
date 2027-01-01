@@ -2143,6 +2143,24 @@ class TestOfficeEditorAndIntranetLinks(unittest.TestCase):
                     "https://example.com/docs"):
             self.assertIsNone(_unsafe_link_reason(url), url)
 
+    def test_no_checks_run_is_not_a_clean_100(self):
+        # Disabling every check scored a bare repository
+        # 100/100, "looks tidy", and passed a min-score gate
+        # on checks nobody performed.
+        from shopfront_linter.core import KNOWN_CHECKS
+        with tempfile.TemporaryDirectory() as tmp:
+            report = lint(Path(tmp),
+                          disabled=sorted(KNOWN_CHECKS),
+                          today=TODAY)
+            self.assertEqual(report.checks_run, 0)
+            self.assertEqual(report.score, 0)
+            self.assertNotIn("looks tidy",
+                             format_text(report))
+            self.assertNotIn("looks tidy",
+                             format_markdown(report))
+            self.assertIn("nothing was verified",
+                          format_text(report))
+
 
 if __name__ == "__main__":
     unittest.main()

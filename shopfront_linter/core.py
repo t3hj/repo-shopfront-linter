@@ -865,6 +865,18 @@ def _unsafe_link_reason(target: str):
                 return None
             if other.password:
                 return "embedded credentials"
+            # The same password rides in the query string:
+            # postgres://host/db?password=... and
+            # redis://host?auth=... published beside the
+            # userinfo form. authSource and ssl-mode are
+            # settings, not credentials, and stay clean.
+            if re.search(
+                    r"(?i)(?:^|[?&#;])(?:password|passwd|pwd|"
+                    r"pass|auth|token|secret|api[_-]?key|"
+                    r"access[_-]?token|client[_-]?secret|"
+                    r"sslpassword|sslkey)=",
+                    "?" + other.query + "#" + other.fragment):
+                return "embedded credentials"
         return None
     try:
         parts = urlsplit(target if not target.startswith("//")
@@ -887,8 +899,14 @@ def _unsafe_link_reason(target: str):
     # whatever host shape they take.
     if host in ("hooks.slack.com", "maker.ifttt.com") \
             or host.endswith(".make.com") \
-            or (host in ("discord.com", "discordapp.com")
-                and "/api/webhooks/" in parts.path) \
+            or ((host in ("discord.com", "discordapp.com")
+                 or host.endswith((".discord.com",
+                                   ".discordapp.com")))
+                # The canary/ptb hosts and the versioned
+                # /api/v10/webhooks/ path are the same
+                # posting credential.
+                and re.search(r"/api/(?:v\d+/)?webhooks/",
+                              parts.path)) \
             or host == "hooks.zapier.com" \
             or host.endswith(".webhook.office.com") \
             or (host == "outlook.office.com"

@@ -1702,5 +1702,28 @@ class TestReadmeConnectionStrings(unittest.TestCase):
             self.assertTrue(messages)
             self.assertNotIn("abc123secret", " ".join(messages))
 
+    def test_connection_string_query_and_discord_variants_flagged(self):
+        # The password in a connection string's query and
+        # Discord's canary/versioned webhook paths published
+        # beside the userinfo and /api/webhooks/ forms.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in (
+                "postgres://db.example.org/app?password=abc123secret",
+                "redis://cache.example.org:6379?auth=abc123secret",
+                "mongodb+srv://cluster.example.org/db"
+                "?authSource=admin&password=abc123secret",
+                "amqp://rabbit.example.org/vhost?password=abc123secret",
+                "https://canary.discord.com/api/webhooks/123/abcdef",
+                "https://ptb.discord.com/api/webhooks/123/abcdef",
+                "https://discord.com/api/v10/webhooks/123/abcdef",
+                "https://discordapp.com/api/v9/webhooks/123/abcdef"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in (
+                "mongodb+srv://cluster.example.org/db?authSource=admin",
+                "postgres://db.example.org/app?sslmode=require",
+                "https://discord.com/channels/123/456",
+                "https://discord.com/api/v10/channels/123"):
+            self.assertIsNone(_unsafe_link_reason(url), url)
+
 if __name__ == "__main__":
     unittest.main()

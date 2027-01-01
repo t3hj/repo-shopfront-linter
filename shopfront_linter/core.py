@@ -842,9 +842,20 @@ def _unsafe_link_reason(target: str):
     README published in silence, as did javascript:/file:
     links. The target is never quoted back: it may carry
     the credential being flagged."""
-    lowered = target.strip().lower()
+    # Browsers strip tabs/newlines anywhere in a URL and
+    # leading control characters before reading the
+    # scheme: "java\tscript:" and a control-prefixed
+    # "javascript:" ran beside the plain spelling. An
+    # SVG or XHTML data URI carries script like
+    # data:text/html does.
+    lowered = re.sub(r"[\t\r\n]", "", target).strip(
+        " \x00\x01\x02\x03\x04\x05\x06\x07\x08\x0b\x0c"
+        "\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18"
+        "\x19\x1a\x1b\x1c\x1d\x1e\x1f").lower()
     if lowered.startswith(("javascript:", "vbscript:", "file:",
-                           "data:text/html", "blob:", "about:",
+                           "data:text/html", "data:image/svg+xml",
+                           "data:application/xhtml+xml",
+                           "blob:", "about:",
                            "chrome:", "view-source:")):
         return "a script or local-file scheme"
     # A ws/wss/ftp URL carries the same credentials and
@@ -877,6 +888,18 @@ def _unsafe_link_reason(target: str):
                     r"sslpassword|sslkey)=",
                     "?" + other.query + "#" + other.fragment):
                 return "embedded credentials"
+            return None
+        if not re.match(r"^[a-z][a-z0-9+.-]*:", lowered):
+            # A relative or site-absolute link to a
+            # credential file publishes it exactly like
+            # the https form: [setup](.env), [key](id_rsa)
+            # and [state](terraform.tfstate) passed in
+            # silence (and were not even broken links when
+            # the file sat in the checkout). Run the same
+            # check the https spelling gets.
+            return _unsafe_link_reason(
+                "https://example.org/"
+                + target.strip().lstrip("/"))
         return None
     try:
         parts = urlsplit(target if not target.startswith("//")

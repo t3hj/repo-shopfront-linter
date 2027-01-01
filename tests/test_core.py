@@ -1754,5 +1754,27 @@ class TestReadmeConnectionStrings(unittest.TestCase):
                     "https://example.org/.env.example"):
             self.assertIsNone(_unsafe_link_reason(url), url)
 
+    def test_relative_credential_links_and_scheme_tricks(self):
+        # A relative link to .env/id_rsa/tfstate published
+        # in silence beside the https form, and a tab or
+        # control character hid a javascript: scheme from
+        # the plain-spelling check. An SVG data URI
+        # carries script like data:text/html.
+        from shopfront_linter.core import _unsafe_link_reason
+        for url in (".env", "./.env", "config/.env", "/.env",
+                    "docs/../.env", "id_rsa", ".aws/credentials",
+                    "terraform.tfstate", "guide.md?token=abc123",
+                    "java\tscript:alert(1)",
+                    "java\nscript:alert(1)",
+                    "\x01javascript:alert(1)",
+                    "data:image/svg+xml;base64,PHN2Zz48c2NyaXB0Pg==",
+                    "data:application/xhtml+xml,<html/>"):
+            self.assertIsNotNone(_unsafe_link_reason(url), url)
+        for url in (".env.example", "docs/guide.md",
+                    "docs/my file.md", "#install", "id_rsa.pub",
+                    "mailto:hello@example.org",
+                    "data:image/png;base64,iVBORw0KGgo="):
+            self.assertIsNone(_unsafe_link_reason(url), url)
+
 if __name__ == "__main__":
     unittest.main()

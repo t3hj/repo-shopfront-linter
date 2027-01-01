@@ -3062,13 +3062,23 @@ def _indirect_noop(part, root, depth):
                         break
                 if not recipe:
                     return True
-                return not _script_can_fail(
-                    "\n".join(
-                        line.lstrip("@")
-                        if not line.lstrip("@").startswith("-")
-                        else "true"
-                        for line in recipe),
-                    root, depth + 1)
+                # Make runs each recipe line in its own
+                # shell (a trailing backslash joins lines
+                # into one), so an "exit 0" or "set +e"
+                # line does not swallow the lines after
+                # it the way it does in a workflow script.
+                shells = []
+                for line in recipe:
+                    line = line.lstrip("@")
+                    if line.startswith("-"):
+                        line = "true"
+                    if shells and shells[-1].endswith("\\"):
+                        shells[-1] = shells[-1][:-1] + line
+                    else:
+                        shells.append(line)
+                return not any(
+                    _script_can_fail(shell, root, depth + 1)
+                    for shell in shells)
             return False
         return False
     npm = re.fullmatch(
@@ -3099,55 +3109,139 @@ def _script_can_fail(script, root=None, _depth=0):
     command guarded by "|| true" / "|| echo ..." / "|| :"
     cannot, an inverted "! pytest" passes exactly when
     the tests fail, and after "set +e" only the last
-    command's status is the step's."""
+    command's status is the step's.
+
+    The same theatre in other spellings counted too:
+    "exit 0; pytest" and a leading "exit 0" line never
+    reach the tests, "if pytest; then echo ok; fi" is
+    exempt from bash -e and has no failing branch,
+    "pytest & echo done" backgrounds the failure away,
+    ": pytest" / "true pytest" pass the test command as
+    an ignored argument, "exec echo hi" replaces the
+    shell, a one-line "set +e; pytest; echo done" hid
+    the set from the line reader, and "node --version"
+    or "command -v pytest" runs no tests at all. The
+    mirror bug: "echo ok && pytest" read as a no-op
+    because the whole chain matched "echo.*", so real
+    CI was called theatre."""
     noop = r"(?:echo\b.*|printf\b.*|true|:|exit\s+0|pwd)"
     # Collecting is not testing: "pytest --collect-only"
     # (and --co / --version / --help) runs zero tests and
     # counted as CI beside a green badge. A real run in
-    # the same script still counts.
+    # the same script still counts. A version print or a
+    # PATH lookup is the same non-run for other tools.
     collect_only = (
         r"(?:[A-Za-z_]\w*=\S+\s+)*"
         r"(?:python3?(?:\.\d+)?\s+-m\s+)?pytest\b"
         r"(?:\s+[^&|;]*)?\s(?:--collect-only|--co)"
         r"(?:\s[^&|;]*)?"
         r"|(?:python3?(?:\.\d+)?\s+-m\s+)?pytest\s+"
-        r"(?:--version|--help|-h)")
-    lines = [line.strip() for line in str(script).splitlines()
-             if line.strip()
-             and not line.strip().startswith("#")]
+        r"(?:--version|--help|-h)"
+        r"|(?:node|npm|yarn|pnpm|bun|deno|ruby|go|java|"
+        r"dotnet|cargo|rustc|gcc|g\+\+|clang|make|cmake|"
+        r"php|perl)\s+(?:--version|-version|version|-v|-V)"
+        r"|python3?(?:\.\d+)?\s+(?:--version|-V)"
+        r"|(?:command\s+-v|which|type)\s+\S+"
+        r"|wait")
+    text = "\n".join(
+        line for line in str(script).splitlines()
+        if line.strip()
+        and not line.strip().startswith("#"))
+    # An if/while condition is exempt from bash -e: only
+    # the branches can fail the step, so read those and
+    # drop the condition. Iterated for nesting.
+    for _ in range(5):
+        folded = re.sub(
+            r"\bif\s+[^;\n]+(?:;|\n)\s*then\b(.*?)(?:(?:;|\n)"
+            r"\s*else\b(.*?))?(?:;|\n)\s*fi\b",
+            lambda m: (m.group(1) or "") + ";"
+            + (m.group(2) or ""),
+            text, flags=re.S)
+        if folded == text:
+            break
+        text = folded
     set_plus_e = False
     last_counts = False
-    for line in lines:
-        if re.fullmatch(r"set\s+\+e(?:\s.*)?", line):
+    terminated = False
+
+    def _segment_counts(segment):
+        segment = segment.strip()
+        if not segment or segment.startswith("!"):
+            return False
+        if re.fullmatch(
+                r"(?:then|else|fi|do|done|esac)", segment) \
+                or re.match(
+                    r"(?:elif|while|until|for|case)\b",
+                    segment):
+            # A condition or loop header: its failure
+            # does not fail the step.
+            return False
+        if re.fullmatch(noop, segment) \
+                or re.fullmatch(collect_only, segment) \
+                or _indirect_noop(segment, root, _depth):
+            return False
+        if re.fullmatch(r"(?:true|:)(?:\s+[^&|]*)?",
+                        segment):
+            # ": pytest" runs the colon builtin with the
+            # test command as an ignored argument.
+            return False
+        return True
+
+    def _chain_counts(chain):
+        return any(
+            _segment_counts(segment)
+            for segment in re.split(r"&&", chain))
+
+    def _part_counts(part):
+        guarded = re.split(r"\|\|", part)
+        if len(guarded) > 1 and all(
+                not _chain_counts(rhs)
+                for rhs in guarded[1:]):
+            # Every failure path lands on a no-op: the
+            # command cannot fail the step.
+            return False
+        return _chain_counts(guarded[0])
+
+    # Parts in shell order, split on ";" / newline and on
+    # a single "&" (the part before it is backgrounded;
+    # its failure is nobody's exit status unless a later
+    # "wait <job>" collects it, and that wait counts).
+    tokens = re.split(r"(;|\n|(?<!&)&(?!&))", text + "\n")
+    for index in range(0, len(tokens) - 1, 2):
+        part = tokens[index].strip()
+        separator = tokens[index + 1]
+        if not part:
+            continue
+        if re.fullmatch(r"set\s+\+e(?:\s.*)?", part):
             set_plus_e = True
             continue
-        if re.fullmatch(r"set\s+-[a-z]*e[a-z]*(?:\s.*)?", line):
+        if re.fullmatch(r"set\s+-[a-z]*e[a-z]*(?:\s.*)?",
+                        part):
             set_plus_e = False
             continue
-        counts = False
-        for part in re.split(r";", line):
-            part = part.strip()
-            if not part or re.fullmatch(noop, part) \
-                    or re.fullmatch(collect_only, part) \
-                    or _indirect_noop(part, root, _depth):
+        if terminated:
+            continue
+        exit_match = re.fullmatch(
+            r"exit(?:\s+(\d+))?", part)
+        if exit_match:
+            if exit_match.group(1) in (None, "0"):
+                terminated = True
+                last_counts = False
                 continue
-            if part.startswith("!"):
-                continue
-            guarded = re.split(r"\|\|", part)
-            if len(guarded) > 1 and all(
-                    re.fullmatch(noop, rhs.strip())
-                    or not rhs.strip()
-                    for rhs in guarded[1:]):
-                # Every failure path lands on a no-op:
-                # the command cannot fail the step.
-                continue
-            if re.fullmatch(noop, guarded[0].strip()) \
-                    or re.fullmatch(
-                        collect_only, guarded[0].strip()) \
-                    or _indirect_noop(
-                        guarded[0], root, _depth):
-                continue
-            counts = True
+            return True
+        exec_match = re.fullmatch(r"exec\s+(.+)", part,
+                                  re.S)
+        if exec_match:
+            terminated = True
+            if _part_counts(exec_match.group(1)) \
+                    and separator != "&":
+                if not set_plus_e:
+                    return True
+                last_counts = True
+            else:
+                last_counts = False
+            continue
+        counts = separator != "&" and _part_counts(part)
         if counts and not set_plus_e:
             return True
         last_counts = counts

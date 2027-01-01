@@ -25,7 +25,8 @@ KNOWN_CHECKS = frozenset({
     "readme.image-alt", "readme.local-links",
     "readme.unsafe-links", "stale.year",
     "stale.version-claim", "licence.exists", "licence.recognised",
-    "licence.year", "metadata.description", "metadata.topics",
+    "licence.year", "licence.holder",
+    "metadata.description", "metadata.topics",
     "metadata.homepage", "stale.version-mismatch", "badges.repo",
     "badges.ci", "social-preview.exists", "social-preview.size",
     "social-preview.uploaded", "community.contributing",
@@ -966,7 +967,8 @@ def check_licence(root: Path, report: Report, today: date):
             break
         if candidate_text.strip() and not text.strip():
             licence, text = candidate, candidate_text
-    report.ran("licence.recognised", "licence.year")
+    report.ran("licence.recognised", "licence.year",
+               "licence.holder")
     recognised = _licence_recognised(text)
     if not recognised:
         report.add("licence.recognised", "warning",
@@ -991,6 +993,25 @@ def check_licence(root: Path, report: Report, today: date):
         report.add("licence.year", "info",
                    f"Copyright year is {max(years)}; current year is {today.year}",
                    "Refresh the copyright year if the project is active.")
+    # A copyright year in the future and a template holder
+    # ("Copyright (c) 2026 Your Name") are the licence
+    # nobody finished filling in; both passed as current.
+    if years and max(years) > today.year:
+        report.add("licence.year", "warning",
+                   f"Copyright year is {max(years)}, in the future",
+                   "Use the year the work was published.")
+    for line in text.splitlines():
+        if ("copyright" in line.lower() or "©" in line
+                or "(c)" in line.lower()) and re.search(
+                    r"(?i)\b(?:your name|your_name|full ?name|"
+                    r"name here|holder name)\b"
+                    r"|<[^>]*name[^>]*>|\[[^\]]*name[^\]]*\]",
+                    line):
+            report.add(
+                "licence.holder", "warning",
+                "Licence copyright holder is a placeholder",
+                "Name the actual copyright holder.")
+            break
 
 
 def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str):

@@ -445,11 +445,11 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_repo(tmp)
             report = lint(root, metadata=GOOD_META, today=TODAY)
-            self.assertEqual(report.checks_run, 27)
+            self.assertEqual(report.checks_run, 28)
             disabled = lint(root, metadata=GOOD_META, today=TODAY,
                             disabled=["licence.exists",
                                       "social-preview.size"])
-            self.assertEqual(disabled.checks_run, 25)
+            self.assertEqual(disabled.checks_run, 26)
 
     def test_bogus_ihdr_fields_are_not_a_preview(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1446,6 +1446,22 @@ class TestUndefinedReferenceLinks(unittest.TestCase):
             self.assertNotIn(
                 "readme.local-links",
                 [f.check for f in report.findings])
+
+
+class TestLicenceHolderAndFutureYear(unittest.TestCase):
+    def test_future_year_and_placeholder_holder_flagged(self):
+        for licence, check in (
+                (MIT.replace("2026", "2099"), "licence.year"),
+                (MIT.replace("Acme", "Your Name"),
+                 "licence.holder"),
+                (MIT.replace("Acme", "<name>"), "licence.holder")):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(tmp, licence=licence)
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn(
+                    check, [f.check for f in report.findings],
+                    licence)
 
 
 if __name__ == "__main__":

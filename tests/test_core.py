@@ -4483,5 +4483,44 @@ class TestReadmeJwtAndCardSecrets(unittest.TestCase):
                         today=TODAY)), extra)
 
 
+class TestReadmeIbanSecret(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def test_iban_in_readme_is_a_secret(self):
+        # An IBAN pasted into the README scored as a
+        # tidy shopfront beside the card number already
+        # read. The documented example IBANs stay
+        # documentation, a mod-97 failure stays prose,
+        # and the finding never quotes the number.
+        for extra in ("GB98 BARC 2003 1812 3456 78",
+                      "GB98BARC20031812345678",
+                      "gb98 barc 2003 1812 3456 78"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + extra)
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn("readme.secrets",
+                              self.checks(report), extra)
+                for finding in report.findings:
+                    self.assertNotIn("GB98",
+                                     finding.message)
+                    self.assertNotIn("gb98",
+                                     finding.message)
+        for extra in ("GB29 NWBK 6016 1331 9268 19",
+                      "DE89 3704 0044 0532 0130 00",
+                      "GB98 BARC 2003 1812 3456 79",
+                      "Order AB12 CD34 EF56 GH78 shipped"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + extra)
+                self.assertNotIn(
+                    "readme.secrets",
+                    self.checks(lint(
+                        root, metadata=GOOD_META,
+                        today=TODAY)), extra)
+
+
 if __name__ == "__main__":
     unittest.main()

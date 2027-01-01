@@ -1768,7 +1768,8 @@ def _check_stale_claims(text: str, report: Report, today: date):
                    "Name the version so readers can tell if it is stale.")
 
 
-def check_licence(root: Path, report: Report, today: date):
+def check_licence(root: Path, report: Report, today: date,
+                  readme_text=""):
     report.ran("licence.exists")
     # LICENSE-MIT, COPYING.LESSER, UNLICENSE and friends are
     # licence files GitHub recognises; an exact-name list
@@ -1818,7 +1819,20 @@ def check_licence(root: Path, report: Report, today: date):
                 r"for commercial use\b|\bfor (?:personal|"
                 r"non-?commercial) use only\b|"
                 r"\bproprietary\b[^.]{0,80}\ball rights "
-                r"reserved\b",
+                r"reserved\b|"
+                # "MIT License ... All rights reserved. No
+                # copying, no distribution, no use without
+                # written permission" read as plain MIT:
+                # the list form and the permission form
+                # are the same contradictory restriction.
+                r"\bno (?:copying|distribution|use|"
+                r"modification)(?:\s*,\s*no (?:copying|"
+                r"distribution|use|modification))+\b|"
+                r"\bmay not be (?:copied|distributed|used|"
+                r"modified)\b|\bnot be (?:copied|"
+                r"distributed) without\b|"
+                r"\bno (?:use|copying|distribution) "
+                r"without (?:prior )?written permission\b",
                 _strip_html_comments(text)):
         report.add(
             "licence.mismatch", "warning",
@@ -1882,6 +1896,60 @@ def check_licence(root: Path, report: Report, today: date):
                 + ", ".join(recognised),
                 "Make the declared licence and the LICENSE "
                 "file agree.")
+    # The README's own licence claim is the one readers
+    # believe: "MIT licensed" over a GPL LICENSE file
+    # scored as agreeing, because only project metadata
+    # was cross-checked. Strong claim shapes only, so a
+    # dependency's licence mentioned in prose stays prose.
+    if recognised and readme_text:
+        claim_families = {
+            "mit": {"MIT", "MIT-0"},
+            "apache": {"Apache-2.0"},
+            "gpl": {"GPL"}, "lgpl": {"LGPL"},
+            "agpl": {"AGPL"}, "bsd": {"BSD", "0BSD"},
+            "isc": {"ISC"}, "unlicense": {"Unlicense"},
+            "mpl": {"MPL-2.0"}, "cc0": {"CC0"},
+            "zlib": {"Zlib"},
+            "gnu general public": {"GPL"},
+            "gnu lesser general public": {"LGPL"},
+            "gnu affero general public": {"AGPL"},
+        }
+        claim = re.search(
+            r"(?i)\b(mit|apache|gpl|lgpl|agpl|bsd|isc|"
+            r"unlicense|mpl|cc0|zlib)[ -]licen[cs]ed\b"
+            r"|\blicen[cs]ed under (?:the )?"
+            r"(mit|apache|gpl|lgpl|agpl|bsd|isc|unlicense|"
+            r"mpl|cc0|zlib|gnu (?:lesser |affero )?"
+            r"general public)\b"
+            r"|\breleased under (?:the )?"
+            r"(mit|apache|gpl|lgpl|agpl|bsd|isc|unlicense|"
+            r"mpl|cc0|zlib)\b",
+            _strip_html_comments(readme_text))
+        if claim:
+            claimed = next(
+                group for group in claim.groups() if group)
+            claimed = claimed.lower()
+            if claimed.startswith("gnu lesser"):
+                claimed = "gnu lesser general public"
+            elif claimed.startswith("gnu affero"):
+                claimed = "gnu affero general public"
+            elif claimed.startswith("gnu"):
+                claimed = "gnu general public"
+            present = {name.split(" (")[0]
+                       for name in recognised}
+            present.update(
+                name[5:].split("-")[0].upper()
+                for name in recognised
+                if name.startswith("SPDX "))
+            if not claim_families.get(claimed, set()) & present:
+                report.add(
+                    "licence.mismatch", "warning",
+                    "README claims "
+                    + claimed.upper()
+                    + " but the licence file reads as "
+                    + ", ".join(recognised),
+                    "Make the README licence claim and the "
+                    "LICENSE file agree.")
     # A range (Copyright 2020-2026) is current at its end year;
     # taking the first year found called it six years stale. A
     # list (Copyright 2020, 2024, 2026) is the same shape: every
@@ -3326,7 +3394,7 @@ def lint(root, metadata=None, today=None, disabled=()):
     metadata = metadata or {}
     _validate_metadata(metadata)
     readme_text = check_readme(root, report, today)
-    check_licence(root, report, today)
+    check_licence(root, report, today, readme_text)
     check_metadata(root, report, metadata, readme_text)
     check_badges(readme_text, report, metadata, root=root)
     check_social_preview(root, report)

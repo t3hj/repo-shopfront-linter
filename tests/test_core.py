@@ -3763,5 +3763,214 @@ class TestRound75ShellAndRunsOn(unittest.TestCase):
                              self.checks(report), text)
 
 
+
+class TestRound76CiTheatre(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def _lint(self, text=None, readme=None, licence=None,
+              extra=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(
+                tmp,
+                readme=GOOD_README if readme is None
+                else readme,
+                licence=MIT if licence is None else licence)
+            if text is not None:
+                (root / ".github/workflows/ci.yml"
+                 ).write_text(text)
+            if extra is not None:
+                extra(root)
+            return lint(root, metadata=GOOD_META,
+                        today=TODAY)
+
+    def _workflow(self, script="pytest", stepextra="",
+                  jobextra="", topextra=""):
+        return ("name: CI\non: [push]\n" + topextra
+                + "jobs:\n  test:\n" + jobextra
+                + "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - " + stepextra
+                + "run: " + script + "\n")
+
+    def test_constant_off_and_failure_only_steps(self):
+        # A constant-false if:, a failure()-only test
+        # step and a constant-true continue-on-error are
+        # the literal switches spelled with operators;
+        # each counted as CI that can fail.
+        for text in (
+                self._workflow(
+                    jobextra="    if: ${{ !true }}\n"),
+                self._workflow(
+                    jobextra="    if: ${{ 1 == 0 }}\n"),
+                self._workflow(
+                    jobextra="    if: failure()\n"),
+                self._workflow(
+                    stepextra="if: failure()\n        "),
+                self._workflow(
+                    stepextra="if: cancelled()\n        "),
+                self._workflow(
+                    jobextra="    continue-on-error: "
+                    "${{ !false }}\n"),
+                self._workflow(
+                    stepextra="continue-on-error: "
+                    "${{ 1 == 1 }}\n        ")):
+            report = self._lint(text)
+            self.assertIn("community.ci",
+                          self.checks(report), text)
+        for text in (
+                self._workflow(
+                    jobextra="    if: github.event_name "
+                    "== 'push'\n"),
+                self._workflow(
+                    stepextra="if: success()\n        "),
+                self._workflow(
+                    jobextra="    continue-on-error: "
+                    "${{ false }}\n")):
+            report = self._lint(text)
+            self.assertNotIn("community.ci",
+                             self.checks(report), text)
+
+    def test_collect_only_env_and_dry_run_scripts(self):
+        # PYTEST_ADDOPTS=--collect-only at any level, a
+        # make dry run, a go test matching nothing, a
+        # pytest setup plan and an uncalled function all
+        # run zero tests beside a green badge.
+        for text in (
+                self._workflow(
+                    topextra="env:\n  PYTEST_ADDOPTS: "
+                    "--collect-only\n"),
+                self._workflow(
+                    jobextra="    env:\n      "
+                    "PYTEST_ADDOPTS: --collect-only\n"),
+                self._workflow(
+                    stepextra="env:\n          "
+                    "PYTEST_ADDOPTS: --collect-only\n"
+                    "        "),
+                self._workflow("make -n test"),
+                self._workflow("make --dry-run test"),
+                self._workflow("go test -run '^$' ./..."),
+                self._workflow("go test -exec true ./..."),
+                self._workflow("pytest --setup-plan"),
+                self._workflow("jest --showConfig"),
+                self._workflow(
+                    "PYTEST_ADDOPTS=--collect-only pytest"),
+                self._workflow(
+                    "run_tests() { pytest; }; echo ok")):
+            report = self._lint(text)
+            self.assertIn("community.ci",
+                          self.checks(report), text)
+        for script in ("make -j4 test", "make lint",
+                       "go test ./...",
+                       "pytest -o addopts=-q"):
+            report = self._lint(self._workflow(script))
+            self.assertNotIn("community.ci",
+                             self.checks(report), script)
+
+    def test_reusable_and_local_action_targets(self):
+        # A reusable call to a workflow with no
+        # workflow_call trigger is rejected by GitHub,
+        # and a local composite action that only echoes
+        # is theatre one file away.
+        call = ("name: CI\non: [push]\njobs:\n  test:\n"
+                "    uses: ./.github/workflows/reuse.yml\n")
+
+        def reuse(body):
+            def extra(root):
+                (root / ".github/workflows/reuse.yml"
+                 ).write_text(body)
+            return extra
+
+        report = self._lint(call, extra=reuse(
+            "name: R\non: [workflow_dispatch]\n"
+            "jobs:\n  x:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n      - run: pytest\n"))
+        self.assertIn("community.ci", self.checks(report))
+        report = self._lint(call, extra=reuse(
+            "name: R\non:\n  workflow_call:\njobs:\n"
+            "  x:\n    runs-on: ubuntu-latest\n"
+            "    steps:\n      - run: echo ok\n"))
+        self.assertIn("community.ci", self.checks(report))
+        report = self._lint(call, extra=reuse(
+            "name: R\non:\n  workflow_call:\njobs:\n"
+            "  x:\n    runs-on: ubuntu-latest\n"
+            "    steps:\n      - run: pytest\n"))
+        self.assertNotIn("community.ci",
+                         self.checks(report))
+
+        def local(body):
+            def extra(root):
+                action = root / ".github/actions/test"
+                action.mkdir(parents=True)
+                (action / "action.yml").write_text(body)
+            return extra
+
+        text = self._workflow().replace(
+            "      - run: pytest\n",
+            "      - uses: ./.github/actions/test\n")
+        report = self._lint(text, extra=local(
+            "name: t\nruns:\n  using: composite\n"
+            "  steps:\n    - run: echo ok\n"
+            "      shell: bash\n"))
+        self.assertIn("community.ci", self.checks(report))
+        report = self._lint(text, extra=local(
+            "name: t\nruns:\n  using: composite\n"
+            "  steps:\n    - run: pytest\n"
+            "      shell: bash\n"))
+        self.assertNotIn("community.ci",
+                         self.checks(report))
+
+    def test_badge_licence_and_unsafe_spoofs(self):
+        # A badgen/shields metric badge for another
+        # repo, a static status/health/quality claim, an
+        # SPDX expression with a proprietary half, a
+        # not-open-source restriction under an MIT title
+        # and credential files beside .env all passed.
+        for badge in (
+                "![stars](https://badgen.net/github/"
+                "stars/other/proj)",
+                "![license](https://badgen.net/github/"
+                "license/other/proj)",
+                "![contributors](https://img.shields.io/"
+                "github/contributors/other/proj)"):
+            report = self._lint(
+                readme=GOOD_README + "\n" + badge + "\n")
+            self.assertIn("badges.repo",
+                          self.checks(report), badge)
+        for badge in (
+                "![status](https://img.shields.io/badge/"
+                "status-passing-green)",
+                "![health](https://img.shields.io/badge/"
+                "health-passing-green)",
+                "![quality](https://img.shields.io/badge/"
+                "quality-A+-green)",
+                "![tests](https://img.shields.io/badge/"
+                "tests-100%25_passing-green)"):
+            report = self._lint(
+                readme=GOOD_README + "\n" + badge + "\n")
+            self.assertIn("badges.ci",
+                          self.checks(report), badge)
+        report = self._lint(licence=(
+            "SPDX-License-Identifier: MIT AND "
+            "LicenseRef-Proprietary\n"))
+        self.assertIn("licence.recognised",
+                      self.checks(report))
+        report = self._lint(licence=(
+            MIT + "\nThis software is not open source. "
+            "You must obtain written permission before "
+            "any use.\n"))
+        self.assertIn("licence.mismatch",
+                      self.checks(report))
+        for link in ("[setup](.dev.vars)",
+                     "[key](key.properties)",
+                     "[creds](.config/git/credentials)",
+                     "[x](jscript:alert(1))",
+                     "[x](https://trib.al/abc)"):
+            report = self._lint(
+                readme=GOOD_README + "\n" + link + "\n")
+            self.assertIn("readme.unsafe-links",
+                          self.checks(report), link)
+
+
 if __name__ == "__main__":
     unittest.main()

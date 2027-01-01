@@ -1038,7 +1038,29 @@ def check_readme(root: Path, report: Report, today: date):
         # signature segment is required, so an unsigned
         # alg=none example stays documentation.
         r"|\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"
-        r"\.[A-Za-z0-9_\-]{8,}\b")
+        r"\.[A-Za-z0-9_\-]{8,}\b"
+        # Encrypted blocks and bech32 secret keys have
+        # no PRIVATE KEY wording: an age identity or
+        # encrypted file, a git-crypt key block, an
+        # OpenVPN static key, an Ansible Vault header,
+        # a SOPS encrypted value, a Nostr nsec and a
+        # WireGuard PrivateKey/PresharedKey assignment
+        # all scored as a tidy shopfront. The public
+        # twins (age1 recipient, npub, WireGuard
+        # PublicKey) are meant to be shared and stay
+        # clean, as does a placeholder value.
+        r"|(?i:-----BEGIN (?:AGE ENCRYPTED FILE"
+        r"|GITCRYPTKEY|OPENVPN STATIC KEY V1)-----)"
+        r"|(?i:\bAGE-SECRET-KEY-1[0-9A-Z]{50,}\b)"
+        r"|(?i:\bAGE-PLUGIN-[A-Z0-9]+-1[0-9A-Z]{40,}\b)"
+        r"|(?i:\bnsec1"
+        r"[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}\b)"
+        r"|(?i:\bncryptsec1"
+        r"[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{50,}\b)"
+        r"|\$ANSIBLE_VAULT;[0-9.]+;AES256\b"
+        r"|\bENC\[AES256_GCM,data:[^\]]+\]"
+        r"|\b(?:PrivateKey|PresharedKey)\s*=\s*"
+        r"[A-Za-z0-9+/]{42,44}={0,2}\b")
     secrets_found = len([
         match for match in re.findall(secret_shapes, text)
         if not any(word in match.lower() for word in (

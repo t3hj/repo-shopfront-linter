@@ -895,7 +895,21 @@ def _unsafe_link_reason(target: str):
                            "ms-access:", "ms-project:",
                            "ms-publisher:", "ms-infopath:",
                            "filesystem:", "intent:",
-                           "android-app:")):
+                           "android-app:",
+                           # A wrapper scheme re-opens whatever
+                           # it wraps in a desktop browser:
+                           # microsoft-edge:file:///etc/passwd
+                           # and microsoft-edge:javascript:...
+                           # published beside file:/javascript:.
+                           # The Windows app schemes open local
+                           # settings/apps the same way
+                           # (ms-settings:, ms-calculator:,
+                           # ms-screenclip:, ms-search:).
+                           "microsoft-edge:", "ms-settings:",
+                           "ms-calculator:", "calculator:",
+                           "ms-screenclip:", "ms-search:",
+                           "ms-actioncenter:",
+                           "ms-availablenetworks:")):
         return "a script or local-file scheme"
     # An editor scheme pointing at a local path opens
     # the reader's filesystem (vscode://file/etc/passwd,
@@ -905,11 +919,17 @@ def _unsafe_link_reason(target: str):
     # local-file open differently (subl://open?url=file:,
     # atom://core/open/file?filename=, jetbrains://...
     # ?path=) and published beside vscode://file/.
+    # The VS Code forks spell it the same way
+    # (windsurf://file/..., trae://file/...,
+    # positron://file/...), and the scheme without the
+    # slashes (vscode:file:///etc/passwd) opens the same
+    # local path beside vscode://file/.
     if re.match(r"(?:vscode(?:-insiders)?|cursor|idea|"
                 r"phpstorm|webstorm|pycharm|goland|rider|"
                 r"clion|datagrip|rubymine|android-studio|"
-                r"subl|atom|txmt|zed|jetbrains):"
-                r"//(?:file/|open\?file=|open\?url=file:|"
+                r"subl|atom|txmt|zed|jetbrains|windsurf|"
+                r"trae|positron|void):"
+                r"(?://)?(?:file[:/]|open\?file=|open\?url=file:|"
                 r"core/open/file\?filename=|"
                 r"[^?\s]*\?[^ \s]*\bpath=/)", lowered):
         return "a script or local-file scheme"
@@ -1870,9 +1890,15 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
         r"<img\b[^>]{0,2000}\bsrc=(https?://[^\s>]{1,2000})",
         readme_text, re.I)
     # A srcset-only badge renders the same image; each
-    # candidate URL is a badge a visitor loads.
+    # candidate URL is a badge a visitor loads. A
+    # <picture><source srcset=...> badge is the same image
+    # again and was invisible to both badge checks, as was
+    # a plain <source src=...>.
+    badges += re.findall(
+        r"""<source\b[^>]{0,2000}\bsrc=["'](https?://[^"']{1,2000})["']""",
+        readme_text, re.I)
     for srcset in re.findall(
-            r"""<img\b[^>]{0,2000}\bsrcset=["']([^"']{1,2000})["']""",
+            r"""<(?:img|source)\b[^>]{0,2000}\bsrcset=["']([^"']{1,2000})["']""",
             readme_text, re.I):
         for candidate in srcset.split(","):
             url = candidate.strip().split()
@@ -1918,10 +1944,27 @@ def check_badges(readme_text: str, report: Report, metadata: dict):
         parts = urlsplit(url)
         host = (parts.hostname or "").lower()
         path = unquote(parts.path)
-        if host in ci_hosts and (
-                host not in ("github.com", "img.shields.io")
-                or any(marker in path.lower() for marker in
-                       ("actions", "workflow/status"))):
+        # The path must be the service's CI badge shape,
+        # not merely contain its vocabulary: a static
+        # shields badge labelled "actions-passing" and a
+        # github.com blob link to docs/actions.md both
+        # satisfied the build-status check with no build
+        # behind them, as did any codecov.io page.
+        ci_shapes = {
+            "github.com": r"/[\w.-]+/[\w.-]+/actions(?:/|$)",
+            "img.shields.io": (
+                r"/github/(?:actions/workflow/status|"
+                r"workflow/status)/"),
+            "codecov.io": r"/gh/",
+            "circleci.com": r"/(?:gh|pipelines/github)/",
+            "dl.circleci.com": r"/status-badge/img/gh/",
+            "travis-ci.com": r"/[\w.-]+/[\w.-]+(?:\.svg|/|$)",
+            "travis-ci.org": r"/[\w.-]+/[\w.-]+(?:\.svg|/|$)",
+            "app.travis-ci.com": r"/[\w.-]+/[\w.-]+(?:\.svg|/|$)",
+            "coveralls.io": r"/(?:repos/)?github/",
+        }
+        if host in ci_hosts and re.match(
+                ci_shapes[host], path, re.I):
             has_ci = True
         match = None
         if host == "github.com":

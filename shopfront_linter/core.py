@@ -1116,6 +1116,12 @@ def _unsafe_link_reason(target: str):
                               ".devtunnels.ms", ".zrok.io",
                               ".pinggy.link", ".bore.pub",
                               ".expose.sh",
+                              # Pinggy's .io, ngrok's free
+                              # .dev, expose.dev and a bare
+                              # Codespaces .github.dev host
+                              # are the same borrowed names.
+                              ".pinggy.io", ".ngrok-free.dev",
+                              ".expose.dev", ".github.dev",
                               ".beeceptor.com",
                               # ngrok's other domains, a
                               # Cloudflare tunnel hostname and
@@ -1307,6 +1313,20 @@ def _unsafe_link_reason(target: str):
             # account files publish beside credentials.yml
             # and .htpasswd.
             r"credentials\.(?:yml|yaml)\.enc|"
+            # An OpenVPN profile carries its keys, a
+            # password-manager export is the vault, and a
+            # browser login store / production database /
+            # Kerberos keytab / provisioning profile
+            # publish the same way beside credentials.json.
+            # A sample/schema database stays clean: only
+            # production-shaped names are read.
+            r"[^/]+\.ovpn|[^/]+\.1pux|"
+            r"bitwarden[^/]*\.json|logins\.json|"
+            r"key4\.db|cookies[^/]*\.(?:sqlite3?|db|txt)|"
+            r"login data|\.ssh/config|[^/]+\.keytab|"
+            r"[^/]+\.mobileprovision|"
+            r"(?:production|prod|app|main|users?|accounts?|"
+            r"customers?)[^/]*\.(?:db|sqlite3?)|"
             r"(?:shadow|passwd)"
             r"(?:\.(?:bak|backup|old|save|orig))?)"
             # A trailing slash, a matrix parameter or a
@@ -1323,8 +1343,11 @@ def _unsafe_link_reason(target: str):
     # pasted into the README published in silence.
     # A single-label host (https://intranet/, //wiki/)
     # resolves on the reader's own network, like the
-    # .internal/.lan suffixes below.
-    if "." not in host \
+    # .internal/.lan suffixes below. An IPv6 literal has
+    # no dot either: a public one read as a single-label
+    # intranet name here while the homepage check (which
+    # already excluded colon hosts) passed it.
+    if ("." not in host and ":" not in host) \
             or host in ("localhost", "localhost.localdomain",
                 # The cloud metadata aliases and a
                 # Kubernetes service name resolve inside
@@ -1334,6 +1357,7 @@ def _unsafe_link_reason(target: str):
                               ".internal", ".test", ".invalid",
                               ".example", ".lan", ".corp",
                               ".home", ".arpa", ".intranet",
+                              ".localdomain",
                               ".svc", ".cluster.local")) \
             or _is_private_ip(host) \
             or host in ("lvh.me", "localtest.me", "vcap.me",
@@ -1871,6 +1895,8 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
                      ".devtunnels.ms", ".zrok.io",
                      ".pinggy.link", ".bore.pub",
                      ".expose.sh", ".beeceptor.com",
+                     ".pinggy.io", ".ngrok-free.dev",
+                     ".expose.dev", ".github.dev",
                      ".webhook.office.com",
                      ".webhook.office365.com", ".make.com",
                      # The README list already refused

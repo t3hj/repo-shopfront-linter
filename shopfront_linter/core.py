@@ -467,11 +467,16 @@ def check_readme(root: Path, report: Report, today: date):
     # GitHub renders a README from the root, .github/ or docs/;
     # looking only at the root called a repo with a perfectly
     # visible .github/README.md README-less.
-    readme = _first(root, ["README.md", "README.rst", "README.txt", "README",
-                           ".github/README.md", ".github/README.rst",
-                           ".github/README.txt", ".github/README",
-                           "docs/README.md", "docs/README.rst",
-                           "docs/README.txt", "docs/README"])
+    # GitHub also renders AsciiDoc, Org, Creole, Textile,
+    # MediaWiki, Pod and RDoc READMEs: a repo whose only
+    # README was README.adoc read as README-less.
+    readme_names = [
+        f"{prefix}README{ext}"
+        for prefix in ("", ".github/", "docs/")
+        for ext in (".md", ".markdown", ".rst", ".txt", "",
+                    ".adoc", ".asciidoc", ".org", ".creole",
+                    ".textile", ".mediawiki", ".pod", ".rdoc")]
+    readme = _first(root, readme_names)
     report.ran("readme.exists")
     if readme is None:
         report.add("readme.exists", "error", "No README found",
@@ -507,7 +512,11 @@ def check_readme(root: Path, report: Report, today: date):
     lower = re.sub(r"<!--.*?-->", "", text, flags=re.S).lower()
     # Word boundaries: "how to uninstall" satisfied the install
     # check by substring, and "unlicensed" the licence one.
-    if not re.search(r"\b(install\w*|quick start|getting started|usage)\b",
+    # "Quickstart" and a "Setup" heading are the same
+    # section under the names half of GitHub uses.
+    if not re.search(
+            r"\b(install\w*|quick ?start|getting started|"
+            r"set[ -]?up|usage)\b",
                      lower):
         report.add("readme.install", "warning",
                    "No install / quick start / usage section found",
@@ -1223,11 +1232,16 @@ def check_community_files(root: Path, report: Report):
                "community.issue-templates", "community.ci")
     # An empty root CONTRIBUTING.md shadowed the real guide
     # in .github/: any recognised location with text counts.
+    # GitHub renders CONTRIBUTING.rst/.txt/.adoc and the
+    # extensionless form too; only .md counted.
     contributing = any(
         (candidate := _first(root, [name])) is not None
         and _read(candidate).strip()
-        for name in ("CONTRIBUTING.md", ".github/CONTRIBUTING.md",
-                     "docs/CONTRIBUTING.md"))
+        for name in (
+            f"{prefix}CONTRIBUTING{ext}"
+            for prefix in ("", ".github/", "docs/")
+            for ext in (".md", ".rst", ".txt", ".adoc",
+                        ".org", "")))
     if not contributing:
         report.add("community.contributing", "info", "No CONTRIBUTING guide",
                    "Tell contributors how to run tests and open a pull request.")

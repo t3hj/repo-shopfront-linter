@@ -1200,6 +1200,36 @@ class TestHomepageKeyNamesAndPaths(unittest.TestCase):
                     "metadata.homepage",
                     [f.check for f in report.findings], homepage)
 
+class TestReadmeFormats(unittest.TestCase):
+    def test_github_readme_and_contributing_formats_count(self):
+        for name in ("README.adoc", "README.org",
+                     "README.asciidoc", "README.textile"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(tmp, readme=None)
+                (root / name).write_text(GOOD_README)
+                (root / "CONTRIBUTING.md").unlink()
+                (root / "CONTRIBUTING.rst").write_text("Tests\n")
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                checks = [f.check for f in report.findings]
+                self.assertNotIn("readme.exists", checks, name)
+                self.assertNotIn(
+                    "community.contributing", checks, name)
+
+    def test_quickstart_and_setup_headings_count(self):
+        for heading in ("## Quickstart", "## Setup"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README.replace(
+                        "## Install", heading).replace(
+                        "single install command",
+                        "single command"))
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertNotIn(
+                    "readme.install",
+                    [f.check for f in report.findings], heading)
+
 
 if __name__ == "__main__":
     unittest.main()

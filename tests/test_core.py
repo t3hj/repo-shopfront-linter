@@ -3387,5 +3387,107 @@ class TestRound71NeverRunsCi(unittest.TestCase):
                              self.checks(report), install)
 
 
+class TestRound72NeverRunsCi(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def _lint(self, mutate=None, readme=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp, readme=readme) \
+                if readme else make_repo(tmp)
+            if mutate:
+                mutate(root)
+            return lint(root, metadata=GOOD_META, today=TODAY)
+
+    def _workflow(self, text):
+        def mutate(root):
+            (root / ".github/workflows/ci.yml").write_text(
+                text)
+        return mutate
+
+    def test_list_only_and_exclude_all_and_broken_needs(self):
+        # Listing tests runs zero of them, a matrix whose
+        # exclude removes every combination spawns no
+        # job, and a needs naming no job (or a cycle) is
+        # rejected outright; each scored 99/100.
+        base = ("name: CI\non: [push]\njobs:\n  test:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: %s\n")
+        for script in ("jest --listTests",
+                       "go test -list .",
+                       "cargo test -- --list",
+                       "dotnet test --list-tests",
+                       "phpunit --list-tests"):
+            report = self._lint(
+                self._workflow(base % script))
+            self.assertIn("community.ci",
+                          self.checks(report), script)
+        matrix = (
+            "name: CI\non: [push]\njobs:\n  test:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    strategy:\n      matrix:\n"
+            "        python: ['3.12']\n"
+            "        exclude:\n"
+            "          - python: '3.12'\n"
+            "    steps:\n      - run: pytest\n")
+        report = self._lint(self._workflow(matrix))
+        self.assertIn("community.ci", self.checks(report))
+        partial = matrix.replace(
+            "python: ['3.12']", "python: ['3.11', '3.12']")
+        report = self._lint(self._workflow(partial))
+        self.assertNotIn("community.ci",
+                         self.checks(report))
+        included = matrix.replace(
+            "    steps:",
+            "        include:\n"
+            "          - python: '3.13'\n    steps:")
+        report = self._lint(self._workflow(included))
+        self.assertNotIn("community.ci",
+                         self.checks(report))
+        for text in (
+                base.replace("  test:\n",
+                             "  test:\n    needs: nope\n")
+                % "pytest",
+                "name: CI\non: [push]\njobs:\n"
+                "  a:\n    needs: b\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: pytest\n"
+                "  b:\n    needs: [a]\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: pytest\n"):
+            report = self._lint(self._workflow(text))
+            self.assertIn("community.ci",
+                          self.checks(report))
+        valid = (
+            "name: CI\non: [push]\njobs:\n"
+            "  build:\n    runs-on: ubuntu-latest\n"
+            "    steps:\n      - run: pytest\n"
+            "  test:\n    needs: build\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n      - run: pytest\n")
+        report = self._lint(self._workflow(valid))
+        self.assertNotIn("community.ci",
+                         self.checks(report))
+
+    def test_dual_licence_claim_needs_both_files(self):
+        # "Dual-licensed under MIT or Apache-2.0" over a
+        # lone MIT file read as agreeing: only the first
+        # claim was ever read.
+        readme = GOOD_README.replace(
+            "MIT licensed.",
+            "Dual-licensed under MIT or Apache-2.0.")
+        report = self._lint(readme=readme)
+        self.assertIn("licence.mismatch",
+                      self.checks(report))
+
+        def both(root):
+            (root / "LICENSE-APACHE").write_text(
+                "Apache License\nVersion 2.0, "
+                "January 2004\n")
+        report = self._lint(both, readme=readme)
+        self.assertNotIn("licence.mismatch",
+                         self.checks(report))
+
+
 if __name__ == "__main__":
     unittest.main()

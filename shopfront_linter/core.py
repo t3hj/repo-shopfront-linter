@@ -1183,7 +1183,13 @@ def _unsafe_link_reason(target: str):
             r"(?:passwords?|secrets?|tokens?)\.txt|"
             r"(?:deploy[-_]?key|private[-_]?key|"
             r"insecure[-_]?private[-_]?key|api[-_]?key)"
-            r"(?:\.txt)?|\.env~)"
+            r"(?:\.txt)?|\.env~|"
+            # Rails encrypted credentials and the Unix
+            # account files publish beside credentials.yml
+            # and .htpasswd.
+            r"credentials\.(?:yml|yaml)\.enc|"
+            r"(?:shadow|passwd)"
+            r"(?:\.(?:bak|backup|old|save|orig))?)"
             # A trailing slash, a matrix parameter or a
             # NUL suffix is the same file to the server
             # that serves it: /.env/, /.env;.png and
@@ -1196,11 +1202,16 @@ def _unsafe_link_reason(target: str):
     # lvh.me/localtest.me/vcap.me and the embedded-IP
     # nip.io/sslip.io/traefik.me forms, but the same URL
     # pasted into the README published in silence.
-    if host in ("localhost", "localhost.localdomain") \
+    if host in ("localhost", "localhost.localdomain",
+                # The cloud metadata aliases and a
+                # Kubernetes service name resolve inside
+                # the reader's own network, like .internal.
+                "instance-data") \
             or host.endswith((".localhost", ".local",
                               ".internal", ".test", ".invalid",
                               ".example", ".lan", ".corp",
-                              ".home", ".arpa", ".intranet")) \
+                              ".home", ".arpa", ".intranet",
+                              ".svc", ".cluster.local")) \
             or _is_private_ip(host) \
             or host in ("lvh.me", "localtest.me", "vcap.me",
                         "localhost.direct", "backloop.dev") \

@@ -3258,8 +3258,27 @@ def _script_can_fail(script, root=None, _depth=0,
     collect_only = (
         r"(?:[A-Za-z_]\w*=\S+\s+)*"
         r"(?:python3?(?:\.\d+)?\s+-m\s+)?pytest\b"
-        r"(?:\s+[^&|;]*)?\s(?:--collect-only|--co)"
+        r"(?:\s+[^&|;]*)?\s(?:--collect-only|--co|"
+        r"--setup-plan|--setup-only|--fixtures|--markers|"
+        r"--trace-config)"
         r"(?:\s[^&|;]*)?"
+        r"|(?:python3?(?:\.\d+)?\s+-m\s+)?pytest\b"
+        r"(?:\s+[^&|;]*)?\s-o\s*addopts=\S*"
+        r"(?:--collect-only|--co|--setup-plan)"
+        r"(?:\s[^&|;]*)?"
+        r"|(?:env\s+)?PYTEST_ADDOPTS=\S*"
+        r"(?:--collect-only|--co|--setup-plan)\S*\s+"
+        r"(?:python3?(?:\.\d+)?\s+-m\s+)?pytest\b"
+        r"(?:\s[^&|;]*)?"
+        r"|(?:make|gmake)\b[^&|;]*\s"
+        r"(?:-\w*n\w*|--dry-run|--just-print|--recon)"
+        r"(?:\s[^&|;]*)?"
+        r"|go\s+test\b(?:\s+[^&|;]*)?\s-run[= ]"
+        r"(?:'\^\$'|\"\^\$\"|\^\$)(?:\s[^&|;]*)?"
+        r"|go\s+test\b(?:\s+[^&|;]*)?\s-exec[= ]"
+        r"(?:true|echo|:|cat)\b(?:\s[^&|;]*)?"
+        r"|(?:npx\s+)?jest\b(?:\s+[^&|;]*)?"
+        r"\s--showConfig(?:\s[^&|;]*)?"
         r"|(?:python3?(?:\.\d+)?\s+-m\s+)?pytest\s+"
         r"(?:--version|--help|-h)"
         r"|(?:node|npm|yarn|pnpm|bun|deno|ruby|go|java|"
@@ -3288,6 +3307,17 @@ def _script_can_fail(script, root=None, _depth=0,
         line for line in str(script).splitlines()
         if line.strip()
         and not line.strip().startswith("#"))
+    for definition in list(re.finditer(
+            r"(?m)^[ \t]*(?:function\s+)?"
+            r"([A-Za-z_]\w*)\s*(?:\(\s*\))?\s*"
+            r"\{[^{}]*\}", text)):
+        rest = text[:definition.start()] + \
+            text[definition.end():]
+        if not re.search(
+                r"\b" + re.escape(definition.group(1))
+                + r"\b", rest):
+            text = text[:definition.start()] + "true" + \
+                text[definition.end():]
     if re.search(r"(?m)^\s*set\s+(?:-\w+\s+)*"
                  r"(?:-o\s+pipefail|pipefail\b)", text) \
             or re.search(r"(?m)^\s*set\s+-\w*o\s+pipefail",
@@ -3354,6 +3384,7 @@ def _script_can_fail(script, root=None, _depth=0,
             return False
         if re.fullmatch(noop, segment) \
                 or re.fullmatch(collect_only, segment) \
+                or segment.startswith("coproc ") \
                 or _indirect_noop(segment, root, _depth):
             return False
         if re.match(r"trap\b", segment):
@@ -3444,12 +3475,16 @@ def _script_can_fail(script, root=None, _depth=0,
         # "pytest || true".
         if re.fullmatch(
                 r"trap\s+(['\"])exit\s+0\1\s+"
-                r"(?:ERR|EXIT)", part):
+                r"(?:(?:SIG)?(?:ERR|EXIT)|0)"
+                r"(?:\s+(?:(?:SIG)?(?:ERR|EXIT)|0))*",
+                part):
             err_trap = True
             last_counts = False
             continue
         if re.fullmatch(
-                r"trap\s+(?:-|''|\"\")\s+(?:ERR|EXIT)",
+                r"trap\s+(?:-|''|\"\")\s+"
+                r"(?:(?:SIG)?(?:ERR|EXIT)|0)"
+                r"(?:\s+(?:(?:SIG)?(?:ERR|EXIT)|0))*",
                 part):
             err_trap = False
             continue

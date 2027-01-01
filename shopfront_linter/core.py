@@ -1019,7 +1019,15 @@ def check_readme(root: Path, report: Report, today: date):
         r"|hooks\.slack(?:-gov)?\.com/services/"
         r"[A-Za-z0-9/_\-]{16,}"
         r"|discord(?:app)?\.com/api/(?:v\d+/)?webhooks/"
-        r"[A-Za-z0-9/_\-]{16,}")
+        r"[A-Za-z0-9/_\-]{16,}"
+        # A bare JWT is a bearer credential with no
+        # label: an eyJ header, payload and signature
+        # pasted into the README scored as a tidy
+        # shopfront beside the shapes above. The
+        # signature segment is required, so an unsigned
+        # alg=none example stays documentation.
+        r"|\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"
+        r"\.[A-Za-z0-9_\-]{8,}\b")
     secrets_found = len([
         match for match in re.findall(secret_shapes, text)
         if not any(word in match.lower() for word in (
@@ -1030,7 +1038,68 @@ def check_readme(root: Path, report: Report, today: date):
         # happens to contain XXXX still counts.
         and not (".com/" in match and any(
             word in match.lower()
-            for word in ("xxxx", "00000000")))])
+            for word in ("xxxx", "00000000")))
+        # The jwt.io example token is documentation,
+        # not a credential to rotate; any other signed
+        # JWT still counts.
+        and match != (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+            ".eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6"
+            "IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ"
+            ".SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_"
+            "adQssw5c")])
+    # A payment card number pasted into the README is
+    # the same publication as a key, and scored tidy
+    # beside the shapes above. Luhn plus a card-scheme
+    # prefix only, so order numbers and dates stay
+    # prose, and the documented test cards (4242...,
+    # 4111..., the Amex/Discover/JCB test numbers) are
+    # examples, not a credential to rotate. The finding
+    # counts them; it never quotes the number back.
+    _test_cards = {
+        "4242424242424242", "4111111111111111",
+        "4012888888881881", "4000056655665556",
+        "5555555555554444", "5105105105105100",
+        "5500005555555559", "2223003122003222",
+        "378282246310005", "371449635398431",
+        "378734493671000", "6011111111111117",
+        "6011000990139424", "3530111333300000",
+        "3566002020360505", "6759649826438453",
+        "3056930009020004", "36227206271667",
+        "6200000000000005"}
+    for candidate in re.findall(
+            r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)", text):
+        digits = re.sub(r"[ -]", "", candidate)
+        if digits in _test_cards or not 13 <= len(digits) <= 19:
+            continue
+        scheme = (
+            (digits.startswith("4")
+             and len(digits) in (13, 16, 19))
+            or (len(digits) == 16 and (
+                51 <= int(digits[:2]) <= 55
+                or 2221 <= int(digits[:4]) <= 2720))
+            or (digits[:2] in ("34", "37")
+                and len(digits) == 15)
+            or (len(digits) in (16, 19) and (
+                digits.startswith(("6011", "65", "35", "62"))
+                or 644 <= int(digits[:3]) <= 649))
+            or (len(digits) == 14 and (
+                digits[:2] in ("36", "38")
+                or 300 <= int(digits[:3]) <= 305))
+            or (digits.startswith(
+                ("6759", "6761", "6762", "6763"))
+                and 16 <= len(digits) <= 19))
+        if not scheme:
+            continue
+        total = 0
+        for index, char in enumerate(reversed(digits)):
+            value = int(char)
+            if index % 2:
+                value = value * 2 - 9 if value * 2 > 9 \
+                    else value * 2
+            total += value
+        if total % 10 == 0:
+            secrets_found += 1
     for value in re.findall(
             r"(?i)\b(?:api[_-]?key|client[_-]?secret|"
             r"access[_-]?token|auth[_-]?token|password|"

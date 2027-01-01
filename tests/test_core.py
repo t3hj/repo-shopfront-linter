@@ -4538,5 +4538,56 @@ class TestReadmeIbanSecret(unittest.TestCase):
                         today=TODAY)), extra)
 
 
+class TestReadmeEncryptedBlockSecrets(unittest.TestCase):
+    def checks(self, report):
+        return {f.check for f in report.findings}
+
+    def test_encrypted_blocks_in_readme_are_secrets(self):
+        # Encrypted blocks and bech32 secret keys have
+        # no PRIVATE KEY wording and scored as a tidy
+        # shopfront: an age identity or encrypted file,
+        # a git-crypt key block, an OpenVPN static key,
+        # an Ansible Vault header, a SOPS value, a
+        # Nostr nsec and a WireGuard private or
+        # preshared key. The public twins and a
+        # placeholder stay clean, and the finding never
+        # quotes the value.
+        for extra in ("AGE-SECRET-KEY-1" + "Q" * 58,
+                      "age-secret-key-1" + "q" * 58,
+                      "AGE-PLUGIN-YUBIKEY-1" + "Q" * 58,
+                      "-----BEGIN AGE ENCRYPTED FILE-----",
+                      "-----BEGIN GITCRYPTKEY-----",
+                      "-----BEGIN OpenVPN Static key "
+                      "V1-----",
+                      "$ANSIBLE_VAULT;1.1;AES256",
+                      "ENC[AES256_GCM,data:abcDEF123,"
+                      "iv:xyz,tag:abc,type:str]",
+                      "nsec1" + "q" * 58,
+                      "PrivateKey = " + "A" * 43 + "=",
+                      "PresharedKey = " + "B" * 43 + "="):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + extra)
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn("readme.secrets",
+                              self.checks(report), extra)
+                for finding in report.findings:
+                    self.assertNotIn(extra[:20],
+                                     finding.message)
+        for extra in ("age1" + "q" * 58,
+                      "npub1" + "q" * 58,
+                      "PublicKey = " + "C" * 43 + "=",
+                      "PrivateKey = <your-private-key>"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + extra)
+                self.assertNotIn(
+                    "readme.secrets",
+                    self.checks(lint(
+                        root, metadata=GOOD_META,
+                        today=TODAY)), extra)
+
+
 if __name__ == "__main__":
     unittest.main()

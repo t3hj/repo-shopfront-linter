@@ -604,6 +604,13 @@ def check_readme(root: Path, report: Report, today: date):
             re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", prose)]
     alts += re.findall(r"!\[([^\]]*)\]\[[^\]]*\]", prose)
     html_images = re.findall(r"<img\b[^>]*>", prose, re.I)
+    # An <input type="image"> and an image-map <area> are
+    # images to a screen reader too; neither carried alt
+    # text in the check.
+    html_images += [
+        tag for tag in re.findall(r"<input\b[^>]*>", prose, re.I)
+        if re.search(r"""\btype\s*=\s*["']?image\b""", tag, re.I)]
+    html_images += re.findall(r"<area\b[^>]*>", prose, re.I)
     html_alts = []
     for tag in html_images:
         # An unquoted alt=logo is alt text a screen reader
@@ -693,8 +700,8 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     targets += re.findall(
         r"""<(?:a|img|iframe|embed|audio|video|source|track|"""
         r"""input|form|link|script|object|area|blockquote|"""
-        r"""q|del|ins|button)\b[^>]*"""
-        r"""\b(?:href|src|poster|action|data|cite|"""
+        r"""q|del|ins|button|use|image)\b[^>]*"""
+        r"""\b(?:href|xlink:href|src|poster|action|data|cite|"""
         r"""formaction)=["']([^"']+)["']""",
         text, re.I)
     # An unquoted href/src, a srcset candidate and a video
@@ -703,8 +710,8 @@ def _check_local_links(root: Path, readme: Path, text: str, report: Report):
     targets += re.findall(
         r"<(?:a|img|iframe|embed|audio|video|source|track|"
         r"input|form|link|script|object|area|blockquote|"
-        r"q|del|ins|button)\b[^>]*"
-        r"\b(?:href|src|poster|action|data|cite|"
+        r"q|del|ins|button|use|image)\b[^>]*"
+        r"\b(?:href|xlink:href|src|poster|action|data|cite|"
         r"formaction)=(?!['\"])([^\s>]+)",
         text, re.I)
     targets += re.findall(
@@ -842,7 +849,10 @@ def check_metadata(root: Path, report: Report, metadata: dict, readme_text: str)
         or project.get("description") or "")
     report.ran("metadata.description", "metadata.topics",
                "metadata.homepage")
-    if not description:
+    if not description or not any(
+            char.isalnum() for char in description):
+        # Twenty-five emoji or punctuation marks passed the
+        # length check and described nothing.
         report.add("metadata.description", "warning",
                    "No repository description supplied or found in project files",
                    "Set the GitHub description: one line, what it does, for whom.")

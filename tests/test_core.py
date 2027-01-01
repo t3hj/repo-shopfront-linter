@@ -1263,6 +1263,41 @@ class TestTemplatePlaceholdersAndLicences(unittest.TestCase):
                     "licence.recognised",
                     [f.check for f in report.findings], licence)
 
+class TestSvgLinksAndReadableDescription(unittest.TestCase):
+    def test_svg_use_and_image_links_checked(self):
+        for link in ('<svg><use href="missing.svg#icon"/></svg>',
+                     '<svg><image href="missing.png"/></svg>',
+                     '<svg><use xlink:href="missing.svg"/></svg>'):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + link + "\n")
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn(
+                    "readme.local-links",
+                    [f.check for f in report.findings], link)
+
+    def test_image_input_and_area_need_alt(self):
+        for link in ('<input type="image" src="docs/guide.md">',
+                     '<area href="docs/guide.md">'):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = make_repo(
+                    tmp, readme=GOOD_README + "\n" + link + "\n")
+                report = lint(root, metadata=GOOD_META,
+                              today=TODAY)
+                self.assertIn(
+                    "readme.image-alt",
+                    [f.check for f in report.findings], link)
+
+    def test_emoji_only_description_is_no_description(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_repo(tmp)
+            meta = dict(GOOD_META, description="!" * 25)
+            report = lint(root, metadata=meta, today=TODAY)
+            self.assertIn(
+                "metadata.description",
+                [f.check for f in report.findings])
+
 
 if __name__ == "__main__":
     unittest.main()
